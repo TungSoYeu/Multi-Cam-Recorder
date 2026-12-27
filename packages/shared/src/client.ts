@@ -311,7 +311,8 @@ export class ClockSync {
   toLocal(serverMs: number) {
     return serverMs - this.offset;
   }
+  /** Số nguyên (ms): offset có thể lẻ .5, mà API chỉ nhận số nguyên */
   serverNow() {
-    return Date.now() + this.offset;
+    return Math.round(Date.now() + this.offset);
   }
 }

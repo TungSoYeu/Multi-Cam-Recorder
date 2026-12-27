@@ -16,3 +16,10 @@ test('ClockSync ước lượng lệch giờ, ưu tiên mẫu có độ trễ th
   assert.equal(c.offset, 5005);
   assert.equal(c.rtt, 50);
 });
+
+test('ClockSync.serverNow luôn là số nguyên, kể cả khi RTT lẻ', () => {
+  const c = new ClockSync();
+  c.sample(1000, 1023, 5000);
+  assert.equal(c.offset, 3988.5);
+  assert.ok(Number.isInteger(c.serverNow())); // server từ chối recorded_at_ms lẻ
+});
