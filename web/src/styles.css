@@ -302,6 +302,36 @@ input[aria-invalid='true'] {
   flex-direction: column;
   padding: 10px;
 }
+.tile {
+  position: relative;
+  overflow: hidden;
+}
+.tile > :not(.tile-live) {
+  position: relative;
+}
+.tile-live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+/* Có hình: ẩn biểu tượng camera, dồn chữ trạng thái xuống dưới cho khỏi che hình */
+.tile-live ~ .tile-body {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+.tile-live ~ .tile-body > svg {
+  display: none;
+}
+.tile-live ~ .tile-head .stats {
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+  padding-left: 8px;
+}
 .tile.online {
   border-color: rgba(60, 207, 110, 0.45);
 }

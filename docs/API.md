@@ -46,6 +46,12 @@ Base URL: `http://<máy chủ>:3000/api` (hoặc `https://xxxx.trycloudflare.com
 | 18 | start_recording | `POST /rooms/{room_id}/recording/start` | Chủ phòng | `client_command_id` (bắt buộc, sinh mới cho mỗi lần bấm). Tạo phiên quay `rs_…` và lệnh hẹn giờ `execute_at = now + 2,5 s`. Trả `recording_session_id, command_id, execute_at_ms, server_time_ms, total_devices`. Lỗi: `1010` lệnh trùng (kèm kết quả cũ; coi như thành công), `2006` phòng đang quay, `9994` phòng chưa có máy |
 | 19 | stop_recording | `POST /rooms/{room_id}/recording/stop` | Chủ phòng | `client_command_id`. Lệnh dừng hẹn `now + 1,5 s`. Trả thêm `duration_ms`. `2006` nếu phòng không quay |
 | + | switch_camera | `POST /rooms/{room_id}/members/{member_id}/camera` | Chủ phòng | `camera_facing, client_command_id`. Lệnh riêng cho một máy; `2006` khi đang quay. Ngoài 28 API của đề, dùng cho chức năng Controller lật camera của Remote |
+| + | send_preview | `PUT /devices/{device_id}/preview` | Thiết bị của phiên hiện tại, đang ở trong phòng (`1009`) | Body `application/octet-stream` là một ảnh JPEG, tối đa 1 MB. Trả `preview_requested` |
+| + | get_preview | `GET /rooms/{room_id}/members/{member_id}/preview?after=` | Chủ phòng (`1009` / `2004`), phòng đóng → `2005` | Trả `frame_id, image_base64`; `image_base64 = null` nếu chưa có ảnh mới hơn `after` |
+
+### Xem trực tiếp
+
+Remote gửi ảnh JPEG liên tục (khoảng 2 ảnh/giây khi chờ, 1 ảnh/giây khi quay), không phải luồng video. Khi Controller gọi get_preview, `sync_device` trả `preview_requested = true` để Remote bắt đầu gửi; Controller ngừng xem quá 4 giây thì Remote cũng ngừng. Server chỉ giữ ảnh mới nhất trong bộ nhớ và bỏ ảnh cũ hơn 8 giây. Remote ngừng chụp quanh lúc bắt đầu, dừng quay và lật camera. Android chưa hỗ trợ vì `expo-camera` không chụp được ảnh khi ở chế độ video.
 
 ### Cơ chế Start/Stop đồng bộ
 

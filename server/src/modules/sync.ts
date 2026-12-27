@@ -3,6 +3,7 @@ import { authenticate, iso, requireRole, type Ctx } from '../context.ts';
 import { tx } from '../db/database.ts';
 import { Codes, fail, ok } from '../lib/errors.ts';
 import * as v from '../lib/validate.ts';
+import { previewRequested } from './preview.ts';
 import { lastCommandStatus, pendingCommands, recordingPayload, saveAcks, syncSession } from './recording.ts';
 import { getRoom, members } from './rooms.ts';
 
@@ -89,6 +90,8 @@ export function syncRoutes(app: FastifyInstance, ctx: Ctx) {
       last_left_reason: !inRoom && m ? m.left_reason : null,
       // Trạng thái quay của phòng — máy lỡ lệnh dùng để tự khớp (bắt đầu muộn / dừng)
       recording: inRoom ? recordingPayload(syncSession(ctx, m.room_id)) : null,
+      // Controller đang xem trực tiếp → Remote gửi ảnh
+      preview_requested: inRoom && previewRequested(ctx, m.id),
       commands: inRoom ? pendingCommands(ctx, m.room_id, deviceId, m.joined_at) : [],
     });
   });

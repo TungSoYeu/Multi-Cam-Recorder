@@ -175,7 +175,16 @@ export interface SyncDeviceData {
   last_left_reason: LeftReason | null;
   /** Phòng đang quay (null nếu không) — để máy lỡ lệnh tự khớp */
   recording: RecordingState | null;
+  /** Controller đang xem trực tiếp máy này → gửi ảnh lên server */
+  preview_requested: boolean;
   commands: DeviceCommand[];
+}
+
+export interface PreviewData {
+  /** null nếu chưa có ảnh hoặc ảnh đã quá cũ */
+  frame_id: number | null;
+  /** null nếu không có ảnh mới hơn `after` */
+  image_base64: string | null;
 }
 
 export interface CommandResult {

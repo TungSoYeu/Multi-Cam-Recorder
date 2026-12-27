@@ -8,6 +8,7 @@ import { errText, useNav } from '../nav';
 import { getPrefs, loadPrefs, setPrefs } from '../prefs';
 import { useSync } from '../sync';
 import { colors } from '../theme';
+import { previewSupported } from '../video/livePreview';
 import { Recorder } from './Recorder';
 
 const EXIT_TEXT = {
@@ -38,12 +39,16 @@ export function RoomTab() {
         roomId={room.room_id}
         controlled
         roomRecording={sync.recording}
+        previewRequested={sync.previewRequested}
         banner={
           <View>
             <View style={st.controlled}>
               <View style={st.liveDot} />
               <Text style={st.controlledText} numberOfLines={1}>
-                Đang được điều khiển từ xa · {room.room_name}
+                {previewSupported && sync.previewRequested
+                  ? 'Controller đang xem trực tiếp'
+                  : 'Đang được điều khiển từ xa'}{' '}
+                · {room.room_name}
               </Text>
             </View>
             {!sync.connected ? <Text style={st.offline}>Mất kết nối tới máy chủ, đang thử lại…</Text> : null}
@@ -196,7 +201,9 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
         autoCapitalize="words"
       />
       <View style={st.consent}>
-        <Text style={st.consentText}>Cho phép Controller điều khiển quay trên thiết bị này (bắt buộc)</Text>
+        <Text style={st.consentText}>
+          Cho phép Controller xem hình trực tiếp và điều khiển quay trên thiết bị này (bắt buộc)
+        </Text>
         <Switch
           value={consent}
           onValueChange={setConsent}

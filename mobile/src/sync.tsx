@@ -43,6 +43,8 @@ export interface SyncInfo {
   room: SyncDeviceData['room'];
   /** Phòng đang quay (null nếu không) */
   recording: RecordingState | null;
+  /** Controller đang xem trực tiếp máy này */
+  previewRequested: boolean;
   /** Lý do vừa rời phòng (bị kick / phòng đóng) — hiển thị một lần */
   exitReason: LeftReason | null;
   clearExitReason(): void;
@@ -79,6 +81,7 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
   const deviceId = nav.session?.device?.device_id;
   const [room, setRoom] = useState<SyncDeviceData['room']>(null);
   const [recording, setRecording] = useState<RecordingState | null>(null);
+  const [previewRequested, setPreviewRequested] = useState(false);
   const [exitReason, setExitReason] = useState<LeftReason | null>(null);
   const [connected, setConnected] = useState(true);
   const [ready, setReady] = useState(false);
@@ -126,6 +129,7 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
       if (!d.room) seen.current.clear();
       setRoom(d.room);
       setRecording(d.recording);
+      setPreviewRequested(!!d.preview_requested);
       setConnected(true);
       setReady(true);
 
@@ -179,6 +183,7 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
   const value: SyncInfo = {
     room,
     recording,
+    previewRequested,
     exitReason,
     clearExitReason: () => setExitReason(null),
     connected,

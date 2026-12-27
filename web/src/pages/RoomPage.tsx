@@ -10,6 +10,7 @@ import {
 } from '@multicam/shared';
 import { api, uuid } from '../api.ts';
 import { CameraIcon, CloseIcon, CopyIcon, DoorIcon, FolderIcon, GearIcon, QrIcon } from '../components/Icons.tsx';
+import { LivePreview } from '../components/LivePreview.tsx';
 import { SettingsModal } from '../components/SettingsModal.tsx';
 
 type Member = SyncRoomData['members'][number];
@@ -304,6 +305,9 @@ export function RoomPage({
               const cmd = m.last_command;
               return (
                 <article key={m.member_id} className={`tile ${rec ? 'recording' : on ? 'online' : 'offline'}`}>
+                  {on && m.device_type !== 1 ? (
+                    <LivePreview roomId={room.room_id} memberId={m.member_id} name={m.camera_name} />
+                  ) : null}
                   <div className="tile-head">
                     <span className="pill">
                       <span className={`dot ${rec ? 'rec' : on ? 'ok' : ''}`} />
@@ -325,6 +329,7 @@ export function RoomPage({
                       {!on ? 'Mất kết nối' : rec ? 'Đang quay' : 'Sẵn sàng nhận lệnh'}
                       {on && s ? ` · ${s.camera_facing === 'front' ? 'Camera trước' : 'Camera sau'}` : ''}
                     </span>
+                    {on && m.device_type === 1 ? <span>Android chưa hỗ trợ xem trực tiếp</span> : null}
                     {rec && s?.live_uploaded_bytes != null ? (
                       <span className="upload" title="Video đang được tải lên server ngay trong lúc quay">
                         ⬆ Đang tải trong lúc quay · {(s.live_uploaded_bytes / 1048576).toFixed(0)} MB

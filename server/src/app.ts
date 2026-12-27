@@ -7,6 +7,7 @@ import type { Ctx } from './context.ts';
 import { ApiError, Codes, envelope, fail } from './lib/errors.ts';
 import { authRoutes } from './modules/auth.ts';
 import { roomRoutes } from './modules/rooms.ts';
+import { previewRoutes } from './modules/preview.ts';
 import { recordingRoutes } from './modules/recording.ts';
 import { syncRoutes } from './modules/sync.ts';
 import { uploadRoutes } from './modules/uploads.ts';
@@ -85,6 +86,7 @@ export async function buildApp(
       syncRoutes(api, ctx);
       recordingRoutes(api, ctx);
       uploadRoutes(api, ctx);
+      previewRoutes(api, ctx);
       videoRoutes(api, ctx);
     },
     { prefix: API_PREFIX },

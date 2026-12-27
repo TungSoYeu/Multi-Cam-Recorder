@@ -4,16 +4,24 @@ import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import type { CameraFacing, DeviceCommand, RecordingState } from '@multicam/shared';
 import { Button } from '../components/ui';
+import { useNav } from '../nav';
 import { cameraState, clock, useCommandHandler } from '../sync';
 import { colors } from '../theme';
 import { getPrefs, loadPrefs, qualityLabel, subscribePrefs, type Quality } from '../prefs';
 import { formatDuration, newClipId, saveRecording, updateClip } from '../video/library';
 import { cameraFilesBefore, startLiveUpload } from '../video/liveUpload';
+import { capturePreview, previewSettled, previewSupported, sendPreview } from '../video/livePreview';
 import { holdUpload, kickUploads, releaseUpload } from '../video/uploader';
 
 const KEEP_AWAKE_TAG = 'recorder';
 /** Máy lỡ lệnh Start: chờ thêm 1 giây sau giờ hẹn rồi mới tự bắt đầu theo trạng thái phòng. */
 const LATE_START_GRACE_MS = 1000;
+
+/** Khoảng cách giữa hai ảnh xem trực tiếp; đang quay thì thưa hơn để dành máy cho video. */
+const PREVIEW_IDLE_MS = 400;
+const PREVIEW_RECORDING_MS = 1000;
+/** Không chụp ảnh sát lúc bắt đầu / dừng quay */
+const PREVIEW_GUARD_MS = 1500;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -29,13 +37,17 @@ export function Recorder({
   footer,
   controlled = false,
   roomRecording = null,
+  previewRequested = false,
 }: {
   banner: ReactNode;
   roomId: string | null;
   footer?: ReactNode;
   controlled?: boolean;
   roomRecording?: RecordingState | null;
+  /** Controller đang xem trực tiếp → gửi ảnh từ camera */
+  previewRequested?: boolean;
 }) {
+  const deviceId = useNav().session?.device?.device_id;
   const [camPerm, requestCam] = useCameraPermissions();
   const [micPerm, requestMic] = useMicrophonePermissions();
   const granted = !!camPerm?.granted && !!micPerm?.granted;
@@ -49,6 +61,8 @@ export function Recorder({
   const recordingRef = useRef(false);
   /** Phiên quay của phòng mà máy đang/đã quay — tránh bắt đầu lại cùng phiên */
   const sessionRef = useRef<string | null>(null);
+  /** Tạm ngừng chụp ảnh xem trực tiếp tới thời điểm này */
+  const previewHoldUntil = useRef(0);
   const [saving, setSaving] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -86,7 +100,49 @@ export function Recorder({
     return () => clearInterval(t);
   }, [recording]);
 
+  const holdPreview = (ms: number) => {
+    previewHoldUntil.current = Math.max(previewHoldUntil.current, Date.now() + ms);
+  };
+
+  // Ảnh xem trực tiếp cho Controller. Mọi lỗi đều bỏ qua: việc quay luôn được ưu tiên
+  useEffect(() => {
+    if (!previewSupported || !controlled || !granted || !previewRequested || !deviceId) return;
+    let stop = false;
+    /** Chụp lỗi khi đang quay → không thử lại trong clip đó */
+    let failedClip = 0;
+    const run = async () => {
+      while (!stop) {
+        const t = Date.now();
+        const rec = recordingRef.current;
+        const clip = startedAt.current;
+        const allowed =
+          !!camera.current &&
+          readyRef.current &&
+          t >= previewHoldUntil.current &&
+          (!rec || (t - clip > PREVIEW_GUARD_MS && failedClip !== clip));
+        if (allowed) {
+          let uri: string | null = null;
+          try {
+            uri = await capturePreview(camera.current!);
+          } catch {
+            if (rec) failedClip = clip;
+            await sleep(1000);
+          }
+          if (uri) await sendPreview(deviceId, uri).catch(() => sleep(1000));
+        }
+        const interval = rec ? PREVIEW_RECORDING_MS : PREVIEW_IDLE_MS;
+        await sleep(Math.max(100, interval - (Date.now() - t)));
+      }
+    };
+    void run();
+    return () => {
+      stop = true;
+    };
+  }, [controlled, granted, previewRequested, deviceId]);
+
   async function waitReady(timeoutMs = 3000) {
+    holdPreview(timeoutMs);
+    await previewSettled();
     const end = Date.now() + timeoutMs;
     while (!readyRef.current && Date.now() < end) await sleep(50);
     return readyRef.current;
@@ -170,8 +226,10 @@ export function Recorder({
   function changeFacing(next: CameraFacing) {
     if (recordingRef.current || next === cameraState.facing) return;
     markReady(false);
-    cameraState.facing = next;
-    setFacing(next);
+    void previewSettled().then(() => {
+      cameraState.facing = next;
+      setFacing(next);
+    });
   }
 
   // ---------- Lệnh từ Controller ----------
@@ -181,6 +239,7 @@ export function Recorder({
           const wait = clock.toLocal(cmd.execute_at_ms) - Date.now();
           if (cmd.type === 'start_recording' && wait > 0)
             setMessage(`Bắt đầu quay sau ${Math.ceil(wait / 1000)} giây…`);
+          holdPreview(Math.min(Math.max(wait, 0), 10_000) + PREVIEW_GUARD_MS);
           if (wait > 0) await sleep(Math.min(wait, 10_000));
           switch (cmd.type) {
             case 'start_recording':
@@ -263,6 +322,7 @@ export function Recorder({
         mode="video"
         videoQuality={quality}
         mute={false}
+        animateShutter={false}
         onCameraReady={() => {
           mountedRef.current = true;
           markReady(true);

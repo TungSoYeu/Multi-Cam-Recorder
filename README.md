@@ -20,6 +20,7 @@ Controller:
 
 - tạo phòng, xem danh sách máy kèm pin, dung lượng trống, camera đang dùng
 - bấm REC/STOP cho tất cả máy trong phòng, lật camera từ xa, loại một máy ra khỏi phòng
+- xem hình trực tiếp từ iPhone trong phòng (ảnh cập nhật liên tục, Android chưa hỗ trợ)
 - xem, tải, xóa video trên server; phát cùng lúc các góc quay của một buổi
 
 ## Công nghệ
@@ -118,6 +119,6 @@ Test server chạy với CSDL trong bộ nhớ. Test của app chạy chính ph�
 
 ## Tài liệu
 
-- [docs/API.md](docs/API.md): 28 API của đề và 2 API thêm
+- [docs/API.md](docs/API.md): 28 API của đề và các API thêm
 - [docs/DATABASE.md](docs/DATABASE.md): sơ đồ và mô tả các bảng
 - [CONTRIBUTING.md](CONTRIBUTING.md): cách chia nhánh và gửi thay đổi

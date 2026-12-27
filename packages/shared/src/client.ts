@@ -202,6 +202,18 @@ export function createClient(opts: ClientOptions) {
       call<T.SyncDeviceData>('POST', `/devices/${encodeURIComponent(deviceId)}/sync`, b),
     syncRoom: (roomId: string) => call<T.SyncRoomData>('GET', `/rooms/${encodeURIComponent(roomId)}/sync`),
 
+    // Xem trực tiếp: Remote gửi ảnh JPEG, Controller lấy ảnh mới nhất
+    sendPreview: (deviceId: string, jpeg: Uint8Array) =>
+      call<{ preview_requested: boolean }>('PUT', `/devices/${encodeURIComponent(deviceId)}/preview`, {
+        binary: jpeg,
+        headers: {},
+      } satisfies BinaryBody),
+    getPreview: (roomId: string, memberId: string, after: number | null) =>
+      call<T.PreviewData>(
+        'GET',
+        `/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(memberId)}/preview${after === null ? '' : `?after=${after}`}`,
+      ),
+
     // D — Upload theo mảnh
     initUpload: (b: T.InitUploadRequest) => call<T.UploadStatus>('POST', '/videos/uploads', b),
     /** Gửi một mảnh nhị phân kèm SHA-256 (hex) của mảnh */
