@@ -42,6 +42,8 @@ export function Recorder({
   const camera = useRef<CameraView>(null);
   const [ready, setReady] = useState(false);
   const readyRef = useRef(false);
+  /** Camera đã khởi động xong lần đầu (onCameraReady) */
+  const mountedRef = useRef(false);
   const [facing, setFacing] = useState<CameraFacing>(cameraState.facing);
   const [recording, setRecording] = useState(false);
   const recordingRef = useRef(false);
@@ -261,7 +263,14 @@ export function Recorder({
         mode="video"
         videoQuality={quality}
         mute={false}
-        onCameraReady={() => markReady(true)}
+        onCameraReady={() => {
+          mountedRef.current = true;
+          markReady(true);
+        }}
+        // iPhone chỉ gọi onCameraReady một lần khi mở camera; lật camera xong thì báo qua sự kiện này
+        onAvailableLensesChanged={() => {
+          if (mountedRef.current) markReady(true);
+        }}
         onMountError={(e) => Alert.alert('Lỗi camera', e.message)}
       />
       <View style={st.top}>{banner}</View>
