@@ -8,7 +8,12 @@ import type { Ctx } from '../src/context.ts';
 import { openDatabase } from '../src/db/database.ts';
 import { ensureController } from '../src/modules/auth.ts';
 
-export const CONTROLLER = { email: 'boss@multicam.local', phone: '0900000000', password: 'Boss123456' };
+export const CONTROLLER = {
+  username: 'controller',
+  email: 'boss@multicam.local',
+  phone: '0900000000',
+  password: 'Boss123456',
+};
 
 export async function setup() {
   let clock = Date.parse('2026-08-03T14:25:30Z');

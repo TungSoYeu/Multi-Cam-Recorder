@@ -153,7 +153,7 @@ export function createClient(opts: ClientOptions) {
     getSession: current,
     clearSession: () => setSession(null),
 
-    health: () => call<{ status: string }>('GET', '/health', undefined, false),
+    health: () => call<{ status: string; name: string }>('GET', '/health', undefined, false),
 
     // A — Xác thực và tài khoản
     signup: (b: T.SignupRequest) => call<T.SignupData>('POST', '/auth/signup', b, false),
@@ -185,6 +185,12 @@ export function createClient(opts: ClientOptions) {
     async deleteAccount(password: string) {
       await call<null>('DELETE', '/users/me', { password });
       await setSession(null);
+    },
+    async updateProfile(b: T.UpdateProfileRequest) {
+      const d = await call<{ user: T.UserProfile }>('PUT', '/users/me', b);
+      const s = await current();
+      if (s) await setSession({ ...s, user: d.user });
+      return d.user;
     },
     me: () => call<T.MeData>('GET', '/users/me'),
 

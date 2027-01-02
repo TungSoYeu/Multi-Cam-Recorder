@@ -9,7 +9,6 @@ import { Codes, fail, ok } from '../lib/errors.ts';
 import {
   hashPassword,
   maskEmail,
-  maskPhone,
   newId,
   newToken,
   newVerifyCode,
@@ -18,23 +17,24 @@ import {
   verifyPassword,
 } from '../lib/security.ts';
 import * as v from '../lib/validate.ts';
-import { VERIFY_CODE_RE } from '../../../packages/shared/src/validation.ts';
+import { maskPhone, VERIFY_CODE_RE } from '../../../packages/shared/src/validation.ts';
 
 type Purpose = 'signup' | 'forgot_password';
 
 // ---------- Truy vấn dùng chung ----------
 
 function findUser(ctx: Ctx, id: v.Ident): UserRow | undefined {
-  const col = id.kind === 'email' ? 'email' : 'phone';
-  return ctx.db.prepare(`SELECT * FROM users WHERE ${col} = ?`).get(id.value) as UserRow | undefined;
+  return ctx.db.prepare(`SELECT * FROM users WHERE ${id.kind} = ?`).get(id.value) as UserRow | undefined;
 }
 
 const profile = (u: UserRow) => ({
   id: u.id,
   first_name: u.first_name,
   last_name: u.last_name,
+  username: u.username,
   email: u.email,
   phone: u.phone,
+  birth_date: u.birth_date,
 });
 
 const devicePayload = (d: DeviceRow | null) =>
@@ -208,31 +208,37 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = v.asBody(req.body);
     const first_name = v.str(b, 'first_name', { max: 50 });
     const last_name = v.str(b, 'last_name', { max: 50 });
-    const email = v.email(b);
+    const username = v.optUsername(b);
+    // Mô tả API của đề bắt buộc email; hình mẫu màn Đăng ký có tên đăng nhập và cho bỏ trống email
+    const email = username ? v.optEmail(b) : v.email(b);
     const phone = v.phone(b);
+    const birthDate = v.optBirthDate(b);
     const password = v.password(b);
     if (password === phone) fail(Codes.PARAM_VALUE_INVALID, 'Password must not equal phone', { field: 'password' });
     const hash = await hashPassword(password);
     const now = ctx.now();
 
     const userId = tx(db, () => {
-      const byEmail = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
-      const byPhone = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone) as UserRow | undefined;
+      const byEmail = email ? findUser(ctx, { kind: 'email', value: email }) : undefined;
+      const byPhone = findUser(ctx, { kind: 'phone', value: phone });
+      const byUsername = username ? findUser(ctx, { kind: 'username', value: username }) : undefined;
       // Cho phép đăng ký lại nếu tài khoản cũ cùng email/phone chưa từng xác thực.
-      const reusable = byEmail && !byEmail.active && (!byPhone || byPhone.id === byEmail.id) ? byEmail : undefined;
-      if (!reusable && (byEmail || byPhone))
-        fail(Codes.USER_EXISTED, undefined, { field: byEmail ? 'email' : 'phone' });
+      const main = email ? byEmail : byPhone;
+      const same = [byEmail, byPhone, byUsername].every((u) => !u || u.id === main?.id);
+      const reusable = main && !main.active && same ? main : undefined;
+      if (!reusable && (byEmail || byPhone || byUsername))
+        fail(Codes.USER_EXISTED, undefined, { field: byEmail ? 'email' : byPhone ? 'phone' : 'username' });
       if (reusable) {
         db.prepare(
-          'UPDATE users SET first_name = ?, last_name = ?, phone = ?, password_hash = ?, updated_at = ? WHERE id = ?',
-        ).run(first_name, last_name, phone, hash, now, reusable.id);
+          'UPDATE users SET first_name = ?, last_name = ?, username = ?, email = ?, phone = ?, birth_date = ?, password_hash = ?, updated_at = ? WHERE id = ?',
+        ).run(first_name, last_name, username, email, phone, birthDate, hash, now, reusable.id);
         return reusable.id;
       }
       const id = newId('u', 8);
       db.prepare(
-        `INSERT INTO users (id, first_name, last_name, email, phone, password_hash, role, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'remote', 0, ?, ?)`,
-      ).run(id, first_name, last_name, email, phone, hash, now, now);
+        `INSERT INTO users (id, first_name, last_name, username, email, phone, birth_date, password_hash, role, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'remote', 0, ?, ?)`,
+      ).run(id, first_name, last_name, username, email, phone, birthDate, hash, now, now);
       return id;
     });
     return ok({ user_id: userId, email, phone, account_role: 'remote', verify_required: '1' });
@@ -270,7 +276,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (isController) ctx.showControllerCode?.(code);
     const returnCode = config.returnVerifyCode && !isController;
     let emailed = false;
-    if (ctx.sender) {
+    if (ctx.sender && user.email) {
       try {
         await ctx.sender.send({ target: user.email, purpose, code, expiresInSec: config.verifyTtlSec });
         emailed = true;
@@ -290,7 +296,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       expires_in: config.verifyTtlSec,
       resend_after: config.verifyResendSec,
       // Chưa có cổng SMS: có SMTP thì mã luôn đi qua email, kể cả khi nhập số điện thoại
-      masked_target: emailed || ident.kind === 'email' ? maskEmail(user.email) : maskPhone(user.phone),
+      masked_target: user.email && (emailed || ident.kind === 'email') ? maskEmail(user.email) : maskPhone(user.phone),
       ...(returnCode ? { code_verify: code } : {}),
     });
   });
@@ -433,6 +439,36 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     return ok(null);
   });
 
+  // Sửa hồ sơ trong màn Cài đặt (ngoài 28 API của đề). Đổi email / số điện thoại phải nhập mật khẩu,
+  // vì đó là nơi nhận mã đặt lại mật khẩu.
+  app.put('/users/me', async (req) => {
+    const auth = authenticate(ctx, req);
+    const b = v.asBody(req.body);
+    const u = auth.user;
+    const first = v.optStr(b, 'first_name', { max: 50 }) ?? u.first_name;
+    const last = v.optStr(b, 'last_name', { max: 50 }) ?? u.last_name;
+    const phone = b.phone === undefined ? u.phone : v.phone(b);
+    const email = b.email === undefined ? u.email : v.email(b);
+    if (phone !== u.phone || email !== u.email) {
+      const password = v.str(b, 'password', { trim: false, max: 128 });
+      if (!(await verifyPassword(password, u.password_hash)))
+        fail(Codes.PARAM_VALUE_INVALID, 'Password is incorrect', { field: 'password' });
+    }
+    tx(db, () => {
+      for (const [field, value] of [
+        ['email', email],
+        ['phone', phone],
+      ] as const) {
+        const other = value ? findUser(ctx, { kind: field, value }) : undefined;
+        if (other && other.id !== u.id) fail(Codes.USER_EXISTED, undefined, { field });
+      }
+      db.prepare(
+        'UPDATE users SET first_name = ?, last_name = ?, phone = ?, email = ?, updated_at = ? WHERE id = ?',
+      ).run(first, last, phone, email, ctx.now(), u.id);
+    });
+    return ok({ user: profile({ ...u, first_name: first, last_name: last, phone, email }) });
+  });
+
   // Tiện ích: thông tin phiên hiện tại (dùng để khôi phục giao diện khi mở lại app)
   app.get('/users/me', async (req) => {
     const auth = authenticate(ctx, req);
@@ -478,9 +514,15 @@ export interface ControllerStatus {
 
 /** Tạo tài khoản Controller duy nhất nếu chưa có (do nhà phát hành cấp sẵn). */
 export async function ensureController(ctx: Ctx): Promise<ControllerStatus> {
-  const existing = ctx.db.prepare(`SELECT email, password_hash FROM users WHERE role = 'controller'`).get() as
-    { email: string; password_hash: string } | undefined;
+  const existing = ctx.db
+    .prepare(`SELECT id, email, username, password_hash FROM users WHERE role = 'controller'`)
+    .get() as { id: string; email: string; username: string | null; password_hash: string } | undefined;
+  const wanted = ctx.config.controller.username;
+  const username = findUser(ctx, { kind: 'username', value: wanted }) ? null : wanted;
   if (existing) {
+    // CSDL cũ chưa có tên đăng nhập
+    if (!existing.username && username)
+      ctx.db.prepare('UPDATE users SET username = ? WHERE id = ?').run(username, existing.id);
     const checks = await Promise.all(WEAK_PASSWORDS.map((p) => verifyPassword(p, existing.password_hash)));
     return { status: 'exists', email: existing.email, weak: checks.includes(true) };
   }
@@ -490,9 +532,9 @@ export async function ensureController(ctx: Ctx): Promise<ControllerStatus> {
   const now = ctx.now();
   ctx.db
     .prepare(
-      `INSERT INTO users (id, first_name, last_name, email, phone, password_hash, role, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'controller', 1, ?, ?)`,
+      `INSERT INTO users (id, first_name, last_name, username, email, phone, password_hash, role, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'controller', 1, ?, ?)`,
     )
-    .run(newId('u', 8), c.firstName, c.lastName, c.email, c.phone, await hashPassword(c.password), now, now);
+    .run(newId('u', 8), c.firstName, c.lastName, username, c.email, c.phone, await hashPassword(c.password), now, now);
   return { status: 'created', email: c.email, generated, weak: false };
 }

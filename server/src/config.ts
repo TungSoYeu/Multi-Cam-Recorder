@@ -5,6 +5,8 @@ import path from 'node:path';
 export interface Config {
   port: number;
   host: string;
+  /** Tên máy chủ hiện trong màn Chọn máy chủ của app */
+  serverName: string;
   dataDir: string;
   dbPath: string;
   corsOrigin: string;
@@ -32,6 +34,7 @@ export interface Config {
   mediaSecret: string;
   downloadUrlTtlSec: number;
   controller: {
+    username: string;
     email: string;
     phone: string;
     password: string;
@@ -48,6 +51,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const base: Config = {
     port: Number(env.PORT ?? 3000),
     host: env.HOST ?? '0.0.0.0',
+    serverName: env.SERVER_NAME || 'Server Multi-Cam',
     dataDir,
     dbPath: env.DB_PATH ?? path.join(dataDir, 'multicam.db'),
     corsOrigin: env.CORS_ORIGIN ?? '',
@@ -72,11 +76,12 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     mediaSecret: env.MEDIA_SECRET || '',
     downloadUrlTtlSec: 3600,
     controller: {
+      username: (env.CONTROLLER_USERNAME || 'controller').toLowerCase(),
       email: (env.CONTROLLER_EMAIL ?? 'controller@multicam.local').toLowerCase(),
       phone: env.CONTROLLER_PHONE ?? '0900000000',
       password: env.CONTROLLER_PASSWORD ?? '',
-      firstName: env.CONTROLLER_FIRST_NAME ?? 'Multicam',
-      lastName: env.CONTROLLER_LAST_NAME ?? 'Controller',
+      firstName: env.CONTROLLER_FIRST_NAME ?? 'Controller',
+      lastName: env.CONTROLLER_LAST_NAME ?? 'Multicam',
     },
   };
   const cfg = { ...base, ...overrides };

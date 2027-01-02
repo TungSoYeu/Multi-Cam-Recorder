@@ -21,6 +21,35 @@ const MIGRATIONS: ((db: DB) => void)[] = [
     `),
   // v3: số byte đã upload của clip đang quay (upload ngay trong lúc quay)
   (db) => db.exec('ALTER TABLE device_states ADD COLUMN live_uploaded_bytes INTEGER;'),
+  // v4: tên đăng nhập, ngày sinh, email không bắt buộc; độ trễ mạng của thiết bị.
+  // SQLite không bỏ được NOT NULL bằng ALTER nên phải dựng lại bảng users (migrate() đã tắt khóa ngoại)
+  (db) =>
+    db.exec(`
+      CREATE TABLE users_new (
+        id                  TEXT PRIMARY KEY,
+        first_name          TEXT NOT NULL,
+        last_name           TEXT NOT NULL,
+        username            TEXT UNIQUE,
+        email               TEXT UNIQUE,
+        phone               TEXT NOT NULL UNIQUE,
+        birth_date          TEXT,
+        password_hash       TEXT NOT NULL,
+        role                TEXT NOT NULL CHECK (role IN ('controller', 'remote')),
+        active              INTEGER NOT NULL DEFAULT 0,
+        locked              INTEGER NOT NULL DEFAULT 0,
+        storage_quota_bytes INTEGER NOT NULL DEFAULT 21474836480,
+        created_at          INTEGER NOT NULL,
+        updated_at          INTEGER NOT NULL
+      );
+      INSERT INTO users_new (id, first_name, last_name, email, phone, password_hash, role, active, locked,
+          storage_quota_bytes, created_at, updated_at)
+        SELECT id, first_name, last_name, email, phone, password_hash, role, active, locked,
+          storage_quota_bytes, created_at, updated_at FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+      CREATE UNIQUE INDEX ux_users_single_controller ON users (role) WHERE role = 'controller';
+      ALTER TABLE device_states ADD COLUMN latency_ms INTEGER;
+    `),
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -35,11 +64,19 @@ export function openDatabase(file: string): DB {
 
 function migrate(db: DB) {
   const { user_version: current } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    tx(db, () => {
-      MIGRATIONS[v](db);
-      db.exec(`PRAGMA user_version = ${v + 1}`);
-    });
+  if (current >= MIGRATIONS.length) return;
+  // Tắt khóa ngoại khi nâng cấp: nếu không, DROP TABLE users sẽ xóa dây chuyền mọi bảng con
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    for (let v = current; v < MIGRATIONS.length; v++) {
+      tx(db, () => {
+        MIGRATIONS[v](db);
+        if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error(`Migration v${v + 1}: sai khóa ngoại`);
+        db.exec(`PRAGMA user_version = ${v + 1}`);
+      });
+    }
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
   }
 }
 

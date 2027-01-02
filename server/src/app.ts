@@ -53,6 +53,8 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: ctx.config.corsOrigin ? ctx.config.corsOrigin.split(',').map((s) => s.trim()) : true,
+    // Mặc định của plugin chỉ có GET/HEAD/POST → web khác origin sẽ không đổi mật khẩu, xóa video được
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
   });
 
   app.setErrorHandler((err, req, reply) => {
@@ -79,7 +81,11 @@ export async function buildApp(
           authLimit(`${req.ip}:${req.url}`, ctx.now());
       });
       api.get('/health', async () =>
-        envelope(Codes.OK, undefined, { status: 'ok', time: new Date(ctx.now()).toISOString() }),
+        envelope(Codes.OK, undefined, {
+          status: 'ok',
+          name: ctx.config.serverName,
+          time: new Date(ctx.now()).toISOString(),
+        }),
       );
       authRoutes(api, ctx);
       roomRoutes(api, ctx);

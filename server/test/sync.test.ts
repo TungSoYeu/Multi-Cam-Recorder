@@ -108,6 +108,7 @@ test('sync_room: Controller thấy danh sách máy kèm trạng thái', async ()
       uploads_pending: 0,
       upload_progress: null,
       live_uploaded_bytes: null,
+      latency_ms: null,
       updated_at: undefined,
     },
   );

@@ -14,7 +14,9 @@ test('CSDL phiên bản 1 được nâng lên phiên bản mới, giữ nguyên 
     old.exec(fs.readFileSync(path.join(import.meta.dirname, '../src/db/schema.sql'), 'utf8'));
     old.exec(`PRAGMA user_version = 1;
       INSERT INTO users (id, first_name, last_name, email, phone, password_hash, role, active, created_at, updated_at)
-      VALUES ('u_old', 'A', 'B', 'a@b.vn', '0900000001', 'x', 'remote', 1, 1, 1);`);
+      VALUES ('u_old', 'A', 'B', 'a@b.vn', '0900000001', 'x', 'remote', 1, 1, 1);
+      INSERT INTO devices (id, user_id, client_device_id, device_type, device_name, camera_name, created_at)
+      VALUES ('dv_old', 'u_old', 'c', 2, 'iPhone', 'Cam 01', 1);`);
     old.close();
 
     const db = openDatabase(file);
@@ -23,6 +25,12 @@ test('CSDL phiên bản 1 được nâng lên phiên bản mới, giữ nguyên 
     assert.ok(cols('upload_sessions').includes('meta'));
     assert.ok(cols('device_states').includes('uploads_pending'));
     assert.equal((db.prepare(`SELECT email FROM users WHERE id = 'u_old'`).get() as { email: string }).email, 'a@b.vn');
+    assert.ok(cols('users').includes('username'));
+    // Dựng lại bảng users không được xóa dây chuyền bảng con, và khóa ngoại vẫn hoạt động sau đó
+    const devices = () => (db.prepare('SELECT COUNT(*) AS n FROM devices').get() as { n: number }).n;
+    assert.equal(devices(), 1);
+    db.exec(`DELETE FROM users WHERE id = 'u_old'`);
+    assert.equal(devices(), 0);
     db.close();
     // Mở lại lần nữa không chạy migration trùng
     openDatabase(file).close();

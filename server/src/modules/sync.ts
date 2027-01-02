@@ -33,6 +33,9 @@ export function syncRoutes(app: FastifyInstance, ctx: Ctx) {
     const uploadsPending = v.optStrictInt(b, 'uploads_pending', 0, 100_000);
     const uploadProgress = v.optStrictInt(b, 'upload_progress', 0, 100);
     const liveBytes = v.optStrictInt(b, 'live_uploaded_bytes', 0, Number.MAX_SAFE_INTEGER);
+    const latency = v.optStrictInt(b, 'latency_ms', 0, 600_000);
+    // Đổi "Tên thiết bị" trong Cài đặt thì Controller thấy ngay, không phải vào lại phòng
+    const cameraName = v.optStr(b, 'camera_name', { max: 30 });
     const now = ctx.now();
 
     const m = db
@@ -56,14 +59,14 @@ export function syncRoutes(app: FastifyInstance, ctx: Ctx) {
     tx(db, () => {
       db.prepare(
         `INSERT INTO device_states (device_id, camera_facing, is_recording, battery_level, free_storage_bytes, resolution, fps,
-           uploads_pending, upload_progress, live_uploaded_bytes, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           uploads_pending, upload_progress, live_uploaded_bytes, latency_ms, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (device_id) DO UPDATE SET
            camera_facing = excluded.camera_facing, is_recording = excluded.is_recording,
            battery_level = excluded.battery_level, free_storage_bytes = excluded.free_storage_bytes,
            resolution = excluded.resolution, fps = excluded.fps, uploads_pending = excluded.uploads_pending,
            upload_progress = excluded.upload_progress,
-           live_uploaded_bytes = excluded.live_uploaded_bytes, updated_at = excluded.updated_at`,
+           live_uploaded_bytes = excluded.live_uploaded_bytes, latency_ms = excluded.latency_ms, updated_at = excluded.updated_at`,
       ).run(
         deviceId,
         facing,
@@ -75,9 +78,14 @@ export function syncRoutes(app: FastifyInstance, ctx: Ctx) {
         uploadsPending ?? null,
         uploadProgress ?? null,
         liveBytes ?? null,
+        latency ?? null,
         now,
       );
       db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(now, deviceId);
+      if (cameraName && cameraName !== auth.device!.camera_name)
+        db.prepare('UPDATE devices SET camera_name = ? WHERE id = ?').run(cameraName, deviceId);
+      if (cameraName && inRoom)
+        db.prepare('UPDATE room_members SET camera_name = ? WHERE id = ?').run(cameraName, m.id);
       if (inRoom) saveAcks(ctx, m.room_id, deviceId, b.acks);
     });
 

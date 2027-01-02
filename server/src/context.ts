@@ -23,8 +23,11 @@ export interface UserRow {
   id: string;
   first_name: string;
   last_name: string;
-  email: string;
+  username: string | null;
+  email: string | null;
   phone: string;
+  /** YYYY-MM-DD */
+  birth_date: string | null;
   password_hash: string;
   role: 'controller' | 'remote';
   active: number;

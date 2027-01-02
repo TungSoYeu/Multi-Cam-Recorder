@@ -1,5 +1,5 @@
 import { Codes, fail } from './errors.ts';
-import { EMAIL_RE, PHONE_RE, PASSWORD_RE } from '../../../packages/shared/src/validation.ts';
+import { EMAIL_RE, PHONE_RE, PASSWORD_RE, USERNAME_RE, isBirthDate } from '../../../packages/shared/src/validation.ts';
 
 export type Body = Record<string, unknown>;
 
@@ -74,11 +74,27 @@ export const phone = (b: Body, name = 'phone') => str(b, name, { pattern: PHONE_
 export const password = (b: Body, name = 'password') =>
   str(b, name, { trim: false, pattern: PASSWORD_RE, min: 6, max: 20 });
 
-export type Ident = { kind: 'email'; value: string } | { kind: 'phone'; value: string };
+/** Trường không bắt buộc: thiếu hoặc rỗng → null. */
+export const optEmail = (b: Body) => (missing(b.email) ? null : email(b));
+export const username = (b: Body) => {
+  const s = str(b, 'username', { max: 40 }).toLowerCase();
+  if (!USERNAME_RE.test(s)) fail(Codes.PARAM_VALUE_INVALID, 'Invalid username', { field: 'username' });
+  return s;
+};
+export const optUsername = (b: Body) => (missing(b.username) ? null : username(b));
+export function optBirthDate(b: Body): string | null {
+  const s = optStr(b, 'birth_date', { max: 10 });
+  if (s === undefined) return null;
+  if (!isBirthDate(s)) fail(Codes.PARAM_VALUE_INVALID, 'Invalid birth_date', { field: 'birth_date' });
+  return s;
+}
 
-/** Định danh: email HOẶC phone. */
+export type Ident = { kind: 'email' | 'phone' | 'username'; value: string };
+
+/** Định danh: email HOẶC phone (theo đề), thêm username cho màn Đăng nhập. */
 export function identifier(b: Body): Ident {
   if (!missing(b.email)) return { kind: 'email', value: email(b) };
   if (!missing(b.phone)) return { kind: 'phone', value: phone(b) };
+  if (!missing(b.username)) return { kind: 'username', value: str(b, 'username', { max: 40 }).toLowerCase() };
   return fail(Codes.PARAM_NOT_ENOUGH, 'Missing email or phone', { field: 'email' });
 }

@@ -15,16 +15,17 @@ Base URL: `http://<máy chủ>:3000/api` (hoặc `https://xxxx.trycloudflare.com
 
 | # | API | Method & path | Tham số | Kết quả / lỗi |
 |---|---|---|---|---|
-| 1 | signup | `POST /auth/signup` | `first_name, last_name, email, phone` (10 số, đầu 0), `password` (6–20 chữ/số, khác phone) | `user_id, email, phone, account_role:"remote", verify_required:"1"`. `9996` trùng email/phone. Tài khoản chưa xác thực được đăng ký lại |
+| 1 | signup | `POST /auth/signup` | `first_name, last_name, email, phone` (10 số, đầu 0), `password` (6–20 chữ/số, khác phone). Thêm theo hình mẫu: `username` (4–20 ký tự, đầu là chữ), `birth_date` (YYYY-MM-DD); có `username` thì `email` không bắt buộc | `user_id, email, phone, account_role:"remote", verify_required:"1"`. `9996` trùng email/phone/username (`data.field`). Tài khoản chưa xác thực được đăng ký lại |
 | 2 | get_verify_code | `POST /auth/verify-code` | `email` **hoặc** `phone`, `purpose: signup \| forgot_password` | `expires_in:300, resend_after:120, masked_target, code_verify`. `1012` khi chưa đủ 120 giây (`data.retry_after`). `9995` không có tài khoản |
 | 3 | check_verify_code | `POST /auth/verify-code/check` | `email\|phone, code_verify`; *tùy chọn* `device_id, device_type, device_name` | Kích hoạt tài khoản và trả dữ liệu như login, kèm `user_id, active:"1"`. `9993` mã sai hoặc hết hạn (khóa sau 5 lần sai) |
-| 4 | login | `POST /auth/login` | `email\|phone, password, device_id` (UUID client), `device_type` (1 android, 2 ios, 4 web), `device_name` | `user, account_role, access_token, refresh_token, expires_in:3600, device{device_id, device_type, device_name, camera_name}`. `9995` không tồn tại; `9995 + verify_required:"1"` chưa xác thực; `1004 + field:"password"` sai mật khẩu |
+| 4 | login | `POST /auth/login` | `email\|phone\|username, password, device_id` (UUID client), `device_type` (1 android, 2 ios, 4 web), `device_name` | `user, account_role, access_token, refresh_token, expires_in:3600, device{device_id, device_type, device_name, camera_name}`. `9995` không tồn tại; `9995 + verify_required:"1"` chưa xác thực; `1004 + field:"password"` sai mật khẩu |
 | 5 | refresh_token | `POST /auth/refresh` | `refresh_token` | Cặp token mới, `expires_in` là chuỗi `"3600"`. Refresh token cũ hết hiệu lực; dùng lại thì cả phiên bị thu hồi (`9998`) |
 | 6 | forgot_password | `POST /auth/password/forgot` | `email\|phone, code_verify` (purpose forgot_password), `new_password` | `null`. Thu hồi mọi phiên của tài khoản |
 | 7 | change_password | `PUT /auth/password` (cần đăng nhập) | `password, new_password` | Token mới cho phiên hiện tại; phiên ở máy khác nhận `9998` |
 | 8 | logout | `POST /auth/logout` (cần đăng nhập) | | Hủy phiên hiện tại. Remote rời phòng; Controller đóng phòng (`2005`) |
 | 9 | delete_account | `DELETE /users/me` (cần đăng nhập) | `password` | Xóa vĩnh viễn tài khoản cùng video. Controller nhận `1009` |
 | + | get_me | `GET /users/me` (cần đăng nhập) | | `user, account_role, device, room_id`, dùng khôi phục giao diện (ngoài 28 API của đề) |
+| + | update_profile | `PUT /users/me` (cần đăng nhập) | `first_name, last_name, phone, email` (gửi trường cần đổi), `password` | `user`. Đổi phone/email phải kèm `password` đúng, sai → `1004 + field:"password"`; trùng → `9996` (ngoài 28 API của đề) |
 
 ## B. Phòng và ghép nối
 
@@ -41,7 +42,7 @@ Base URL: `http://<máy chủ>:3000/api` (hoặc `https://xxxx.trycloudflare.com
 
 | # | API | Method & path | Quyền | Tham số / kết quả |
 |---|---|---|---|---|
-| 16 | sync_device | `POST /devices/{device_id}/sync` | Thiết bị của phiên hiện tại (khác → `1009`) | Gửi mỗi `interval_ms` (**1 giây** khi ở trong phòng, 3 giây khi không): `camera_facing` (`front\|back`), `is_recording`, `battery_level` (0–100, -1 nếu không đọc được), `free_storage_bytes`, `resolution`, `fps`, `uploads_pending`, `upload_progress`, `live_uploaded_bytes`, `acks[{command_id, status: done\|failed}]`. Trả `server_time_ms, interval_ms, room{room_id, room_name, member_id} \| null, last_left_reason` (`kicked\|closed\|left\|logout`), `recording` (trạng thái quay của phòng), `commands[]` (lệnh chưa ACK) |
+| 16 | sync_device | `POST /devices/{device_id}/sync` | Thiết bị của phiên hiện tại (khác → `1009`) | Gửi mỗi `interval_ms` (**1 giây** khi ở trong phòng, 3 giây khi không): `camera_facing` (`front\|back`), `is_recording`, `battery_level` (0–100, -1 nếu không đọc được), `free_storage_bytes`, `resolution`, `fps`, `uploads_pending`, `upload_progress`, `live_uploaded_bytes`, `latency_ms`, `camera_name` (đổi tên thiết bị ngay khi đang trong phòng), `acks[{command_id, status: done\|failed}]`. Trả `server_time_ms, interval_ms, room{room_id, room_name, member_id} \| null, last_left_reason` (`kicked\|closed\|left\|logout`), `recording` (trạng thái quay của phòng), `commands[]` (lệnh chưa ACK) |
 | 17 | sync_room | `GET /rooms/{room_id}/sync` | Chủ phòng (`1009` / `2004`), phòng đóng → `2005` | `room_id, room_name, invite_code, expires_at, max_members, server_time_ms, total, online, recording, videos_received`, `members[]` (như get_room_members, mỗi máy có thêm `last_seen_at`, `state{camera_facing, is_recording, battery_level, free_storage_bytes, resolution, fps, updated_at}` và `last_command{type, status: pending\|done\|failed}`) |
 | 18 | start_recording | `POST /rooms/{room_id}/recording/start` | Chủ phòng | `client_command_id` (bắt buộc, sinh mới cho mỗi lần bấm). Tạo phiên quay `rs_…` và lệnh hẹn giờ `execute_at = now + 2,5 s`. Trả `recording_session_id, command_id, execute_at_ms, server_time_ms, total_devices`. Lỗi: `1010` lệnh trùng (kèm kết quả cũ; coi như thành công), `2006` phòng đang quay, `9994` phòng chưa có máy |
 | 19 | stop_recording | `POST /rooms/{room_id}/recording/stop` | Chủ phòng | `client_command_id`. Lệnh dừng hẹn `now + 1,5 s`. Trả thêm `duration_ms`. `2006` nếu phòng không quay |
@@ -85,7 +86,7 @@ Remote không cần gọi get_room_members để biết mình bị kick hay phò
 - Dừng quay → lưu clip → so SHA-256 từng mảnh với `chunk_hashes`, chỉ gửi lại mảnh khác → complete_upload. Không có phiên streaming thì upload như thường.
 - SHA-256 của mảnh tính bằng hàm native (`expo-crypto`). SHA-256 toàn file tính bằng `@noble/hashes`, đọc từng khối 256 KB nên không nạp cả file vào RAM và tạm dừng khi đang quay.
 - Mảnh nhị phân gửi bằng `expo/fetch`.
-- Mỗi mảnh thử tối đa 3 lần (chờ 1 s, 2 s, 4 s); vẫn lỗi thì tạm dừng, tự thử lại khi mở lại hoặc quay lại app, hoặc khi bấm "Thử lại" trong Thư viện.
+- Mỗi mảnh thử tối đa 3 lần (chờ 1 s, 2 s, 4 s); vẫn lỗi thì tạm dừng, tự thử lại khi có mạng (ít nhất 10 giây sau lần lỗi), khi mở lại hoặc quay lại app, hoặc khi bấm "Thử lại" trong Thư viện.
 - `upload_id` và checksum lưu cùng clip nên tắt app vẫn resume được.
 - `sync_device` gửi `uploads_pending` và `upload_progress` để Controller thấy tiến độ từng máy.
 - Giới hạn: Expo Go không upload được khi app chạy nền, nên trong lúc upload phải để app mở.

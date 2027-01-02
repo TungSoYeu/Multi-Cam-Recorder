@@ -9,8 +9,11 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
-/** Định danh đăng nhập: gửi email HOẶC phone. */
-export type Identifier = { email: string; phone?: never } | { phone: string; email?: never };
+/** Định danh: gửi MỘT trong ba. Đề dùng email / phone, username là phần thêm cho màn Đăng nhập. */
+export type Identifier =
+  | { email: string; phone?: never; username?: never }
+  | { phone: string; email?: never; username?: never }
+  | { username: string; email?: never; phone?: never };
 
 export interface DeviceInfo {
   device_id: string;
@@ -22,20 +25,26 @@ export interface UserProfile {
   id: string;
   first_name: string;
   last_name: string;
-  email: string;
+  /** null: tài khoản tạo trước khi có tên đăng nhập */
+  username: string | null;
+  email: string | null;
   phone: string;
+  /** YYYY-MM-DD */
+  birth_date: string | null;
 }
 
 export interface SignupRequest {
   first_name: string;
   last_name: string;
-  email: string;
+  username?: string;
+  email?: string;
   phone: string;
+  birth_date?: string;
   password: string;
 }
 export interface SignupData {
   user_id: string;
-  email: string;
+  email: string | null;
   phone: string;
   account_role: 'remote';
   verify_required: '1';
@@ -83,6 +92,15 @@ export interface ChangePasswordRequest {
   new_password: string;
 }
 
+/** password bắt buộc khi đổi phone hoặc email */
+export interface UpdateProfileRequest {
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  email?: string;
+  password?: string;
+}
+
 export interface MeData {
   user: UserProfile;
   account_role: AccountRole;
@@ -107,6 +125,8 @@ export interface DeviceState {
   upload_progress: number | null;
   /** Số byte đã lên server của clip ĐANG quay (null nếu không quay) */
   live_uploaded_bytes: number | null;
+  /** Thời gian một lượt gọi API (ms) đo trên máy Remote — để vẽ cột sóng */
+  latency_ms: number | null;
   updated_at: string;
 }
 
@@ -163,6 +183,8 @@ export interface SyncDeviceRequest {
   uploads_pending?: number;
   upload_progress?: number;
   live_uploaded_bytes?: number;
+  latency_ms?: number;
+  camera_name?: string;
 }
 
 export type LeftReason = 'kicked' | 'closed' | 'left' | 'logout';

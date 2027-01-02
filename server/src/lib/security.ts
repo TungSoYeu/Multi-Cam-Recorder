@@ -50,4 +50,3 @@ export function maskEmail(e: string): string {
   const [name, domain] = e.split('@');
   return `${name[0]}***@${domain}`;
 }
-export const maskPhone = (p: string) => `${p.slice(0, 3)}****${p.slice(-3)}`;

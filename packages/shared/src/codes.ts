@@ -83,7 +83,7 @@ export const UiMessages: Partial<Record<string, string>> = {
   '9993': 'Mã xác thực không đúng',
   '9994': 'Chưa có dữ liệu',
   '9995': 'Tài khoản không tồn tại',
-  '9996': 'Email hoặc số điện thoại đã được đăng ký',
+  '9996': 'Tên đăng nhập, email hoặc số điện thoại đã được đăng ký',
   '9998': 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại',
   '9999': 'Không thể kết nối Internet',
   '2001': 'Mã mời không đúng hoặc đã hết hạn',

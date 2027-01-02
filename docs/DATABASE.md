@@ -24,7 +24,7 @@ erDiagram
 
 | Bảng | Mục đích | Ràng buộc chính |
 |---|---|---|
-| `users` | Tài khoản: tên, email, phone, mật khẩu (scrypt), `role`, `active` | email và phone duy nhất; **chỉ một** `role='controller'` (unique index có điều kiện) |
+| `users` | Tài khoản: tên, username, email, phone, ngày sinh, mật khẩu (scrypt), `role`, `active` | username, email và phone duy nhất (username và email có thể trống); **chỉ một** `role='controller'` (unique index có điều kiện) |
 | `devices` | Thiết bị đã đăng nhập (gộp register_device vào login) | `(user_id, client_device_id)` duy nhất |
 | `sessions` | Phiên đăng nhập, chỉ lưu hash token | Refresh dùng một lần; `prev_refresh_hash` để phát hiện token bị dùng lại |
 | `verify_codes` | Mã 6 số cho signup / forgot_password | Hết hạn 5 phút, tối đa 5 lần thử, gửi lại sau 120 giây |

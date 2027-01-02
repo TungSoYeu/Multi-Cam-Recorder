@@ -65,7 +65,7 @@ Nếu mỗi điện thoại dùng 4G riêng:
 npm run demo:4g
 ```
 
-Lần chạy đầu tiên server tự tạo tài khoản Controller, email mặc định là `controller@multicam.local`. Mật khẩu lấy từ `CONTROLLER_PASSWORD` trong `server/.env`; nếu để trống, server sinh ngẫu nhiên và in ra một lần trên terminal. Đổi lại mật khẩu bằng `npm run controller:password`.
+Lần chạy đầu tiên server tự tạo tài khoản Controller, tên đăng nhập mặc định là `controller` (hoặc dùng email `controller@multicam.local`). Mật khẩu lấy từ `CONTROLLER_PASSWORD` trong `server/.env`; nếu để trống, server sinh ngẫu nhiên và in ra một lần trên terminal. Đổi lại mật khẩu bằng `npm run controller:password`.
 
 Chạy riêng từng phần khi sửa code:
 
@@ -111,7 +111,7 @@ Test server chạy với CSDL trong bộ nhớ. Test của app chạy chính ph�
 
 ## Hạn chế
 
-- App mới kiểm tra bằng test tự động và máy giả lập, chưa thử trên điện thoại thật.
+- App đã quay thử trên iPhone, chưa thử trên điện thoại Android thật.
 - Chạy trong Expo Go nên không upload được khi tắt màn hình hoặc chuyển sang app khác.
 - Chưa gửi được mã qua SMS, chỉ có email.
 - Chưa có push notification (bảng trong CSDL đã có).
