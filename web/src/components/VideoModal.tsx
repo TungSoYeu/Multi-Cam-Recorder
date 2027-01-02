@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, type LibraryVideo, type VideoDetail } from '@multicam/shared';
 import { api } from '../api.ts';
 import { fmtBytes, fmtDuration, fmtTime } from '../format.ts';
-import { CloseIcon } from './Icons.tsx';
+import { CloseIcon, DownloadIcon, TrashIcon } from './Icons.tsx';
 
 const DEVICE = { 1: 'Android', 2: 'iOS', 4: 'Web' } as Record<number, string>;
 
@@ -87,10 +87,10 @@ export function VideoModal({
         </div>
         <div className="bar-actions">
           <button className="secondary" onClick={onDownload}>
-            ⬇ Tải về
+            <DownloadIcon size={16} /> Lưu về máy
           </button>
           <button className="danger" onClick={onDelete}>
-            <CloseIcon size={14} /> Xóa khỏi server
+            <TrashIcon size={16} /> Xóa khỏi server
           </button>
         </div>
       </div>

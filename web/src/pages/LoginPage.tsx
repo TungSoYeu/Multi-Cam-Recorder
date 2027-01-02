@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError, isEmail, type StoredSession } from '@multicam/shared';
+import { ApiError, parseIdentifier, type StoredSession } from '@multicam/shared';
 import { api, browserName, clientDeviceId } from '../api.ts';
 import { CameraIcon } from '../components/Icons.tsx';
+import { PasswordInput } from '../components/Password.tsx';
 
 export function LoginPage({
   notice,
@@ -14,20 +15,19 @@ export function LoginPage({
 }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const id = identifier.trim();
-    if (!id) return setError({ field: 'id', text: 'Nhập email hoặc số điện thoại' });
+    if (!id) return setError({ field: 'id', text: 'Nhập tên đăng nhập' });
     if (!password) return setError({ field: 'password', text: 'Nhập mật khẩu' });
     setBusy(true);
     setError(null);
     try {
       const d = await api.login({
-        ...(isEmail(id) ? { email: id } : { phone: id }),
+        ...parseIdentifier(id),
         password,
         device_id: clientDeviceId(),
         device_type: 4,
@@ -65,41 +65,33 @@ export function LoginPage({
     <main className="auth">
       <form className="auth-card" onSubmit={submit} noValidate>
         <div className="brand-mark">
-          <CameraIcon size={28} />
+          <CameraIcon size={36} />
         </div>
         <h1>Multi-Cam Recorder</h1>
-        <p className="tag">CONTROLLER</p>
+        <p className="tag">PRO MONITOR SYSTEM</p>
         {notice && <div className="banner warn">{notice}</div>}
-        <label className="field">
-          <span>Email hoặc số điện thoại</span>
-          <input
-            autoFocus
-            autoComplete="username"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            aria-invalid={error?.field === 'id'}
-          />
-        </label>
-        <label className="field">
-          <span>Mật khẩu</span>
-          <div className="pw">
-            <input
-              type={showPw ? 'text' : 'password'}
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-invalid={error?.field === 'password'}
-            />
-            <button type="button" className="ghost small" onClick={() => setShowPw((v) => !v)}>
-              {showPw ? 'Ẩn' : 'Hiện'}
-            </button>
-          </div>
-        </label>
+        <input
+          autoFocus
+          autoComplete="username"
+          placeholder="Tên đăng nhập, email hoặc số điện thoại"
+          aria-label="Tên đăng nhập, email hoặc số điện thoại"
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+          aria-invalid={error?.field === 'id'}
+        />
+        <PasswordInput
+          autoComplete="current-password"
+          placeholder="Mật khẩu"
+          aria-label="Mật khẩu"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-invalid={error?.field === 'password'}
+        />
         {error && <p className="error">{error.text}</p>}
         <button className="primary" disabled={busy}>
           {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
         </button>
-        <button type="button" className="ghost" onClick={onForgot}>
+        <button type="button" className="text-link" onClick={onForgot}>
           Quên mật khẩu?
         </button>
         <p className="hint">Tài khoản Controller do nhà phát hành cấp sẵn, không đăng ký được.</p>

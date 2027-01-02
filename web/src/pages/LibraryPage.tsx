@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, type LibraryVideo } from '@multicam/shared';
 import { api } from '../api.ts';
-import { CameraIcon, CloseIcon } from '../components/Icons.tsx';
+import { BackIcon, CameraIcon, CheckIcon, DownloadIcon, TrashIcon } from '../components/Icons.tsx';
 import { VideoModal } from '../components/VideoModal.tsx';
 import { SyncPlayer } from '../components/SyncPlayer.tsx';
-import { fmtBytes, fmtDuration, fmtTime } from '../format.ts';
+import { fmtBytes, fmtDate, fmtDuration, fmtTime } from '../format.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errMsg = (e: unknown) => (e instanceof ApiError ? e.uiMessage : 'Không thể kết nối Internet');
@@ -27,10 +27,17 @@ function triggerDownload(url: string, name: string) {
   a.remove();
 }
 
-export function LibraryPage({ onBack }: { onBack: () => void }) {
+export function LibraryPage({
+  selecting,
+  setSelecting,
+  onBack,
+}: {
+  selecting: boolean;
+  setSelecting: (v: boolean) => void;
+  onBack: () => void;
+}) {
   const [videos, setVideos] = useState<LibraryVideo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [playing, setPlaying] = useState<LibraryVideo | null>(null);
   const [syncGroup, setSyncGroup] = useState<LibraryVideo[] | null>(null);
@@ -91,6 +98,14 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
     return list.sort((a, b) => (a.key === 'solo' ? 1 : b.key === 'solo' ? -1 : time(b) - time(a)));
   }, [videos]);
 
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  // Rời trang khi đang chọn: trả lại thanh tab
+  useEffect(() => () => setSelecting(false), [setSelecting]);
+
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -132,8 +147,7 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
       if (!(e instanceof ApiError && e.code === '4001')) alert(errMsg(e));
     } finally {
       setBusy(false);
-      setSelected(new Set());
-      setSelecting(false);
+      stopSelecting();
       setPlaying(null);
       load();
     }
@@ -143,32 +157,36 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
   const totalSize = (videos ?? []).reduce((s, v) => s + v.size_bytes, 0);
 
   return (
-    <div className="app library">
-      <header className="topbar">
-        <div className="brand">
-          <button className="icon-btn" onClick={onBack} title="Quay lại phòng" aria-label="Quay lại phòng">
-            ‹
+    <>
+      <header className="page-head">
+        <div className="head-side">
+          <button
+            className="ghost"
+            onClick={selecting ? stopSelecting : onBack}
+            title={selecting ? 'Thôi chọn' : 'Quay lại phòng'}
+            aria-label={selecting ? 'Thôi chọn' : 'Quay lại phòng'}
+          >
+            <BackIcon size={22} />
           </button>
-          <strong>{selecting ? `Đã chọn ${selected.size}` : 'Video đã upload trên server'}</strong>
           {videos && !selecting ? (
             <span className="muted small">
               {videos.length} clip · {fmtBytes(totalSize)}
             </span>
           ) : null}
         </div>
-        <div className="top-actions">
-          <button className="secondary" onClick={load} title="Tải lại danh sách">
-            Làm mới
-          </button>
+        <h2>{selecting ? `Đã chọn ${selected.size}` : 'Video đã upload trên server'}</h2>
+        <div className="head-side end">
+          {!selecting ? (
+            <button className="text-link" onClick={load}>
+              Làm mới
+            </button>
+          ) : null}
           {videos?.length ? (
             <button
-              className={selecting ? 'secondary' : 'primary'}
-              onClick={() => {
-                setSelecting((s) => !s);
-                setSelected(new Set());
-              }}
+              className={`text-link ${selecting ? '' : 'accent'}`}
+              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
             >
-              {selecting ? 'Hủy' : 'Chọn'}
+              {selecting ? 'Huỷ' : 'Chọn'}
             </button>
           ) : null}
         </div>
@@ -235,12 +253,14 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
                         <span className="lib-duration">{fmtDuration(v.duration_ms)}</span>
                         {v.camera_name ? <span className="lib-cam">{v.camera_name}</span> : null}
                         {selecting ? (
-                          <span className={`lib-check ${isSel ? 'on' : ''}`}>{isSel ? '✓' : ''}</span>
+                          <span className={`lib-check ${isSel ? 'on' : ''}`}>
+                            {isSel ? <CheckIcon size={15} /> : null}
+                          </span>
                         ) : null}
                       </div>
                       <span className="lib-name">{v.file_name}</span>
                       <span className="muted small">
-                        {fmtBytes(v.size_bytes)} · {fmtTime(v.recorded_at ?? v.created_at)}
+                        {fmtBytes(v.size_bytes)} · {fmtDate(v.recorded_at ?? v.created_at)}
                       </span>
                     </button>
                   );
@@ -252,20 +272,16 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
       </main>
 
       {selecting && (
-        <footer className="control-bar lib-bar">
-          <span className="muted">
-            {selected.size
-              ? `${selected.size} clip · ${fmtBytes(chosen.reduce((s, v) => s + v.size_bytes, 0))}`
-              : 'Chọn clip để tải về hoặc xóa'}
-          </span>
-          <div className="bar-actions">
-            <button className="secondary" disabled={!selected.size || !!dlStatus} onClick={() => download(chosen)}>
-              ⬇ Tải về
-            </button>
-            <button className="danger" disabled={!selected.size || busy} onClick={() => remove([...selected])}>
-              <CloseIcon size={14} /> Xóa
-            </button>
-          </div>
+        <footer className="tabbar action-bar">
+          <button disabled={!selected.size || !!dlStatus} onClick={() => download(chosen)}>
+            <DownloadIcon size={24} />
+            Lưu về máy
+            {chosen.length ? <small>{fmtBytes(chosen.reduce((s, v) => s + v.size_bytes, 0))}</small> : null}
+          </button>
+          <button className="danger-text" disabled={!selected.size || busy} onClick={() => remove([...selected])}>
+            <TrashIcon size={24} />
+            Xoá
+          </button>
         </footer>
       )}
 
@@ -282,6 +298,6 @@ export function LibraryPage({ onBack }: { onBack: () => void }) {
         />
       )}
       {syncGroup && <SyncPlayer videos={syncGroup} onClose={() => setSyncGroup(null)} />}
-    </div>
+    </>
   );
 }

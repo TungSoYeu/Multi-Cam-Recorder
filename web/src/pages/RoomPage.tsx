@@ -9,16 +9,28 @@ import {
   type SyncRoomData,
 } from '@multicam/shared';
 import { api, uuid } from '../api.ts';
-import { CameraIcon, CloseIcon, CopyIcon, DoorIcon, FolderIcon, GearIcon, QrIcon } from '../components/Icons.tsx';
+import {
+  CameraIcon,
+  CloseIcon,
+  CopyIcon,
+  DiskIcon,
+  DoorIcon,
+  FlipIcon,
+  FolderIcon,
+  GearIcon,
+  QrIcon,
+  SignalIcon,
+  VideoIcon,
+} from '../components/Icons.tsx';
 import { LivePreview } from '../components/LivePreview.tsx';
-import { SettingsModal } from '../components/SettingsModal.tsx';
+import type { View } from '../components/TabBar.tsx';
 
 type Member = SyncRoomData['members'][number];
 
 const DEVICE_LABEL: Record<number, string> = { 1: 'Android', 2: 'iOS', 4: 'Web' };
 const CMD_LABEL = { start_recording: 'Start', stop_recording: 'Stop', switch_camera: 'Đổi camera' } as const;
 
-const gb = (bytes: number) => `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;
+const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 const hhmmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -48,6 +60,17 @@ function Battery({ level }: { level: number | null }) {
   );
 }
 
+/** Cột sóng theo thời gian một lượt gọi API của máy Remote. */
+function Signal({ ms }: { ms: number | null }) {
+  if (ms === null) return null;
+  const bars = ms <= 100 ? 4 : ms <= 250 ? 3 : ms <= 600 ? 2 : 1;
+  return (
+    <span className={`signal ${bars >= 3 ? 'high' : bars === 2 ? 'mid' : 'low'}`} title={`Mạng: ${ms} ms`}>
+      <SignalIcon bars={bars} />
+    </span>
+  );
+}
+
 /** Gọi lại đúng một lần khi lỗi mạng, với CÙNG client_command_id (server trả 1010 nếu lệnh đã nhận). */
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -60,12 +83,13 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 export function RoomPage({
   session,
-  onLoggedOut,
-  onOpenLibrary,
+  visible,
+  onNavigate,
 }: {
   session: StoredSession;
-  onLoggedOut: () => void;
-  onOpenLibrary: () => void;
+  /** false: đang ở tab khác → ngừng lấy hình trực tiếp */
+  visible: boolean;
+  onNavigate: (v: View) => void;
 }) {
   const [room, setRoom] = useState<RoomData | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -75,8 +99,9 @@ export function RoomPage({
   const [closed, setClosed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState('');
-  const [showInvite, setShowInvite] = useState(true);
-  const [showSettings, setShowSettings] = useState(false);
+  /** null: tự động, chỉ hiện mã QR khi phòng chưa có máy nào */
+  const [inviteChoice, setInviteChoice] = useState<boolean | null>(null);
+  const showInvite = inviteChoice ?? members.length === 0;
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -205,7 +230,7 @@ export function RoomPage({
   async function closeRoom() {
     if (!room) return;
     const warn = isRecording ? 'Phòng đang quay! ' : '';
-    if (!confirm(`${warn}Đóng phòng? Tất cả máy Remote sẽ bị đưa ra khỏi phòng.`)) return;
+    if (!confirm(`${warn}Rời phòng? Phòng sẽ đóng và tất cả máy Remote sẽ bị đưa ra khỏi phòng.`)) return;
     try {
       await api.closeRoom(room.room_id);
       setClosed(true);
@@ -228,13 +253,13 @@ export function RoomPage({
   }
 
   const online = members.filter((m) => m.is_online === '1').length;
-  const slots = Math.max(4, members.length + (members.length < (room?.max_members ?? 8) ? 1 : 0));
-  const initials = `${session.user.first_name[0] ?? ''}${session.user.last_name[0] ?? ''}`.toUpperCase() || 'C';
+  const slots = Math.max(4, members.length);
+  const initials = `${session.user.last_name[0] ?? ''}${session.user.first_name[0] ?? ''}`.toUpperCase() || 'C';
   const remaining = room ? Math.max(0, Math.floor((Date.parse(room.expires_at) - now) / 1000)) : 0;
   const expired = remaining === 0;
 
   let timerText = hhmmss(lastDuration);
-  let timerNote = `${online}/${members.length} thiết bị kết nối · ${videosReceived} clip đã lên server`;
+  let timerNote = `${online} thiết bị kết nối${videosReceived ? ` · ${videosReceived} clip đã lên server` : ''}`;
   if (recording && startsIn > 0) {
     timerText = hhmmss(0);
     timerNote = `Bắt đầu quay sau ${Math.ceil(startsIn / 1000)} giây…`;
@@ -249,26 +274,33 @@ export function RoomPage({
       <header className="topbar">
         <div className="brand">
           <span className="brand-icon">
-            <CameraIcon />
+            <VideoIcon />
           </span>
           <strong>Multi-Cam Recorder</strong>
         </div>
-        {room && !closed && (
+        {room && !closed ? (
           <button className="code-chip" onClick={copyCode} title="Sao chép mã phòng">
             <span className="label">MÃ PHÒNG</span>
             <span className={`code ${expired ? 'muted' : ''}`}>{room.invite_code}</span>
             <CopyIcon size={14} />
             {copied && <span className="toast">Đã chép</span>}
           </button>
+        ) : (
+          <span />
         )}
         <div className="top-actions">
-          <button className="icon-btn" onClick={() => setShowInvite((v) => !v)} title="Mời thiết bị" disabled={closed}>
+          <button
+            className="icon-btn"
+            onClick={() => setInviteChoice(!showInvite)}
+            title="Mời thiết bị"
+            disabled={closed}
+          >
             <QrIcon />
           </button>
-          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Cài đặt">
+          <button className="icon-btn" onClick={() => onNavigate('settings')} title="Cài đặt">
             <GearIcon />
           </button>
-          <span className="avatar" title={session.user.email}>
+          <span className="avatar" title={`${session.user.last_name} ${session.user.first_name}`}>
             {initials}
           </span>
         </div>
@@ -298,27 +330,31 @@ export function RoomPage({
           </div>
         ) : (
           <div className={`grid count-${Math.min(slots, 9)}`}>
-            {members.map((m, i) => {
+            {members.map((m) => {
               const on = m.is_online === '1';
               const s = m.state;
               const rec = on && s?.is_recording === '1';
               const cmd = m.last_command;
               return (
                 <article key={m.member_id} className={`tile ${rec ? 'recording' : on ? 'online' : 'offline'}`}>
-                  {on && m.device_type !== 1 ? (
+                  {visible && on && m.device_type !== 1 ? (
                     <LivePreview roomId={room.room_id} memberId={m.member_id} name={m.camera_name} />
                   ) : null}
                   <div className="tile-head">
                     <span className="pill">
                       <span className={`dot ${rec ? 'rec' : on ? 'ok' : ''}`} />
-                      Cam {String(i + 1).padStart(2, '0')} · {m.camera_name}
+                      {m.camera_name}
+                      {m.camera_name !== m.device_name ? ` · ${m.device_name}` : ''}
                     </span>
                     <span className="stats">
                       {s ? <Battery level={s.battery_level} /> : null}
                       {s?.free_storage_bytes != null ? (
-                        <span title="Dung lượng trống">💾 {gb(s.free_storage_bytes)}</span>
+                        <span className="storage" title="Dung lượng trống">
+                          <DiskIcon size={14} /> {gb(s.free_storage_bytes)}
+                        </span>
                       ) : null}
-                      <button className="icon-btn small" title="Loại khỏi phòng" onClick={() => kick(m)}>
+                      {on && s ? <Signal ms={s.latency_ms} /> : null}
+                      <button className="icon-btn small kick" title="Loại khỏi phòng" onClick={() => kick(m)}>
                         <CloseIcon size={14} />
                       </button>
                     </span>
@@ -370,7 +406,7 @@ export function RoomPage({
                         disabled={!!recording || !on}
                         onClick={() => switchCamera(m)}
                       >
-                        🔄
+                        <FlipIcon size={14} />
                       </button>
                       <span className={`badge ${rec ? 'rec' : on ? 'ok' : 'off'}`}>
                         {rec ? 'ON AIR' : on ? 'ONLINE' : 'OFFLINE'}
@@ -395,7 +431,7 @@ export function RoomPage({
           <aside className="invite">
             <div className="invite-head">
               <h3>Mời máy Remote</h3>
-              <button className="icon-btn small" onClick={() => setShowInvite(false)} title="Ẩn">
+              <button className="icon-btn small" onClick={() => setInviteChoice(false)} title="Ẩn">
                 <CloseIcon size={14} />
               </button>
             </div>
@@ -441,21 +477,17 @@ export function RoomPage({
           >
             <span />
           </button>
-          <span className="muted small">{isRecording ? 'STOP' : 'REC'}</span>
+          <span className="muted small">REC</span>
         </div>
         <div className="bar-actions">
-          <button className="secondary" onClick={onOpenLibrary} title="Video đã upload trên server">
+          <button className="secondary" onClick={() => onNavigate('library')} title="Video đã upload trên server">
             <FolderIcon /> Thư viện
           </button>
           <button className="danger" onClick={closeRoom} disabled={!room || closed}>
-            <DoorIcon /> Đóng phòng
+            <DoorIcon /> Rời phòng
           </button>
         </div>
       </footer>
-
-      {showSettings && (
-        <SettingsModal session={session} onClose={() => setShowSettings(false)} onLoggedOut={onLoggedOut} />
-      )}
     </div>
   );
 }
