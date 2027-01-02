@@ -3,9 +3,11 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Te
 import { ApiError } from '@multicam/shared';
 import { api } from '../api';
 import { QrScanner } from '../components/QrScanner';
-import { Banner, Button, CodeInput, Field } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { ServerList } from '../components/ServerList';
+import { Banner, Button, CodeInput, Link } from '../components/ui';
 import { errText, useNav } from '../nav';
-import { getPrefs, loadPrefs, setPrefs } from '../prefs';
+import { getPrefs, loadPrefs, subscribePrefs } from '../prefs';
 import { useSync } from '../sync';
 import { colors } from '../theme';
 import { previewSupported } from '../video/livePreview';
@@ -130,10 +132,13 @@ function LeaveButton({ roomId }: { roomId: string }) {
 function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo: () => void }) {
   const nav = useNav();
   const [code, setCode] = useState('');
-  const [cameraName, setCameraName] = useState(getPrefs().cameraName ?? nav.session?.device?.camera_name ?? 'Cam 01');
+  // Tên hiển thị trên Controller đặt trong Cài đặt → Tên thiết bị
+  const [cameraName, setCameraName] = useState('');
   useEffect(() => {
-    loadPrefs().then((p) => p.cameraName && setCameraName(p.cameraName));
-  }, []);
+    const read = () => setCameraName(getPrefs().cameraName ?? nav.session?.device?.camera_name ?? 'Cam 01');
+    void loadPrefs().then(read);
+    return subscribePrefs(read);
+  }, [nav.session]);
   const [consent, setConsent] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +148,6 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
     async (inviteCode: string) => {
       const device = nav.session?.device;
       if (inviteCode.length !== 6) return setError('Mã phòng gồm 6 ký tự');
-      if (!cameraName.trim()) return setError('Nhập tên camera');
       if (!consent) return setError('Bạn cần đồng ý cấp quyền điều khiển quay cho Controller');
       if (!device) return setError('Thiết bị chưa được đăng ký, hãy đăng xuất và đăng nhập lại');
       setBusy(true);
@@ -151,12 +155,11 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
       const body = {
         invite_code: inviteCode,
         device_id: device.device_id,
-        camera_name: cameraName.trim(),
+        camera_name: cameraName || 'Cam 01',
         grant_control: true as const,
       };
       try {
         await api.joinRoom(body);
-        void setPrefs({ cameraName: body.camera_name }).catch(() => undefined);
         await onJoined();
       } catch (e) {
         if (e instanceof ApiError && e.code === '2003') {
@@ -189,24 +192,29 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
 
   return (
     <ScrollView contentContainerStyle={st.pad} keyboardShouldPersistTaps="handled">
-      <Text style={st.h1}>Tham gia phòng</Text>
-      <Text style={st.sub}>Nhập mã 6 ký tự hoặc quét mã QR hiển thị trên máy Controller.</Text>
+      <Text style={st.h1}>Chọn máy chủ</Text>
+      <ServerList />
+      <Pressable style={st.inline} onPress={() => nav.push({ name: 'server' })} accessibilityRole="button">
+        <Icon name="plus" size={16} color={colors.muted} />
+        <Text style={st.inlineText}>Thêm máy chủ</Text>
+      </Pressable>
+
+      <View style={st.codeHead}>
+        <Text style={st.label}>Mã phòng</Text>
+        <Pressable style={st.qrBtn} onPress={() => setScanning(true)} hitSlop={8} accessibilityRole="button">
+          <Icon name="qr" size={18} color={colors.accent} />
+          <Text style={{ color: colors.accent, fontSize: 14, fontWeight: '500' }}>Quét mã QR</Text>
+        </Pressable>
+      </View>
       <CodeInput value={code} onChange={setCode} />
-      <Button title="Quét mã QR" variant="secondary" onPress={() => setScanning(true)} style={{ marginVertical: 12 }} />
-      <Field
-        label="TÊN CAMERA (HIỂN THỊ TRÊN CONTROLLER)"
-        value={cameraName}
-        onChangeText={setCameraName}
-        maxLength={30}
-        autoCapitalize="words"
-      />
       <View style={st.consent}>
         <Text style={st.consentText}>
-          Cho phép Controller xem hình trực tiếp và điều khiển quay trên thiết bị này (bắt buộc)
+          Cho phép Controller xem hình trực tiếp và điều khiển quay trên “{cameraName}” (bắt buộc)
         </Text>
         <Switch
           value={consent}
           onValueChange={setConsent}
+          accessibilityLabel="Cho phép Controller điều khiển quay"
           trackColor={{ true: colors.accent, false: colors.border }}
           thumbColor="#fff"
         />
@@ -218,7 +226,9 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
         loading={busy}
         disabled={code.length !== 6 || !consent}
       />
-      <Button title="Quay độc lập" variant="ghost" onPress={onSolo} style={{ marginTop: 8 }} />
+      <View style={{ alignItems: 'center', marginTop: 20 }}>
+        <Link muted title="Quay độc lập, không vào phòng" onPress={onSolo} />
+      </View>
       <QrScanner
         visible={scanning}
         onClose={() => setScanning(false)}
@@ -235,18 +245,19 @@ function JoinRoom({ onJoined, onSolo }: { onJoined: () => Promise<void>; onSolo:
 const st = StyleSheet.create({
   pad: { padding: 20, flexGrow: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  h1: { color: colors.text, fontSize: 24, fontWeight: '700', marginBottom: 6 },
-  sub: { color: colors.muted, fontSize: 14, lineHeight: 20, marginBottom: 16 },
+  h1: { color: colors.text, fontSize: 23, fontWeight: '700', marginBottom: 16 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 12 },
+  inlineText: { color: colors.muted, fontSize: 14 },
+  codeHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 },
+  label: { color: colors.muted, fontSize: 14 },
+  qrBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   consent: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 16,
+    marginVertical: 14,
   },
-  consentText: { color: colors.text, flex: 1, fontSize: 14, lineHeight: 20 },
+  consentText: { color: colors.muted, flex: 1, fontSize: 13, lineHeight: 20 },
   controlled: {
     flexDirection: 'row',
     alignItems: 'center',

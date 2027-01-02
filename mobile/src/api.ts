@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
+import * as Device from 'expo-device';
 import { fetch as expoFetch } from 'expo/fetch';
 import { createClient, type DeviceInfo, type StoredSession } from '@multicam/shared';
 
@@ -71,15 +72,15 @@ export async function listServers(): Promise<string[]> {
   return [...new Set(all.filter(Boolean))];
 }
 
-/** Độ trễ tới máy chủ (ms), null nếu không kết nối được. */
-export async function pingServer(url: string): Promise<number | null> {
+/** Độ trễ (ms) và tên máy chủ, null nếu không kết nối được. */
+export async function pingServer(url: string): Promise<{ ms: number; name: string | null } | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
     const t = Date.now();
     const res = await fetch(`${url}/health`, { signal: ctrl.signal });
-    const json = (await res.json()) as { code?: string };
-    return json.code === '1000' ? Date.now() - t : null;
+    const json = (await res.json()) as { code?: string; data?: { name?: string } };
+    return json.code === '1000' ? { ms: Date.now() - t, name: json.data?.name ?? null } : null;
   } catch {
     return null;
   } finally {
@@ -95,12 +96,14 @@ export async function deviceInfo(): Promise<DeviceInfo> {
     await SecureStore.setItemAsync(DEVICE_KEY, id);
   }
   const consts = Platform.constants as { Model?: string; Brand?: string };
+  // Tên đời máy như hình mẫu ("iPhone 15 Pro"); không đọc được thì dùng tên chung
   const device_name =
-    Platform.OS === 'ios'
+    Device.modelName ||
+    (Platform.OS === 'ios'
       ? Platform.isPad
         ? 'iPad'
         : 'iPhone'
-      : [consts.Brand, consts.Model].filter(Boolean).join(' ') || 'Android';
+      : [consts.Brand, consts.Model].filter(Boolean).join(' ') || 'Android');
   return { device_id: id, device_type: Platform.OS === 'ios' ? 2 : 1, device_name };
 }
 

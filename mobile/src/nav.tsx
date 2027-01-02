@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ApiError, isEmail, type Identifier, type StoredSession, type VerifyPurpose } from '@multicam/shared';
+import { ApiError, parseIdentifier, type Identifier, type StoredSession, type VerifyPurpose } from '@multicam/shared';
 
 export type Route =
   | { name: 'login'; notice?: string; identifier?: string }
@@ -16,7 +16,6 @@ export type Route =
   | { name: 'newPassword'; ident: Identifier; code: string }
   | { name: 'server' }
   | { name: 'home' }
-  | { name: 'changePassword' }
   | { name: 'deleteAccount' };
 
 export interface Nav {
@@ -31,12 +30,9 @@ export interface Nav {
 export const NavContext = createContext<Nav | null>(null);
 export const useNav = () => useContext(NavContext)!;
 
-export const toIdent = (s: string): Identifier => {
-  const v = s.trim();
-  return isEmail(v) ? { email: v.toLowerCase() } : { phone: v };
-};
+export const toIdent = (s: string): Identifier => parseIdentifier(s);
 
-export const identText = (i: Identifier) => i.email ?? i.phone ?? '';
+export const identText = (i: Identifier) => i.username ?? i.email ?? i.phone ?? '';
 
 /** Câu báo lỗi tiếng Việt cho mọi loại lỗi. */
 export function errText(e: unknown): string {

@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export const colors = {
   bg: '#0e0e10',
   surface: '#18181b',
@@ -9,6 +11,10 @@ export const colors = {
   accentInk: '#1a1206',
   danger: '#ef4b3f',
   ok: '#3ccf6e',
+  warn: '#f2c94c',
 };
 
-export const radius = 12;
+export const radius = 10;
+
+/** Chữ đều nét cho mã phòng, đồng hồ, độ trễ */
+export const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });

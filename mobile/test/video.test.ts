@@ -134,6 +134,18 @@ test('mất mạng: thử lại 3 lần rồi tạm dừng; mở lại app thì 
   await until(async () => (await lib.getClip(id))!.uploaded, 'gửi tiếp');
 });
 
+test('có mạng lại thì tự gửi tiếp, không cần mở lại app', async () => {
+  net.online = false;
+  const c = await lib.saveRecording(tmpClip(300_000), meta(crypto.randomUUID()));
+  up.kickUploads();
+  await until(async () => up.uploadUi((await lib.getClip(c.id))!).status === 'paused', 'tạm dừng');
+  net.online = true;
+  up.resumeAfterNetwork(); // vừa dừng xong: chưa thử lại ngay
+  assert.equal(up.uploadUi((await lib.getClip(c.id))!).status, 'paused');
+  up.resumeAfterNetwork(Date.now() + 11_000);
+  await until(async () => (await lib.getClip(c.id))!.uploaded, 'gửi tiếp');
+});
+
 test('mạng chập chờn: gửi lại đúng mảnh đó, người dùng không phải làm gì', async () => {
   await login();
   const id = lib.newClipId();

@@ -3,6 +3,7 @@ import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import type { CameraFacing, DeviceCommand, RecordingState } from '@multicam/shared';
+import { Icon } from '../components/Icon';
 import { Button } from '../components/ui';
 import { useNav } from '../nav';
 import { cameraState, clock, useCommandHandler } from '../sync';
@@ -363,7 +364,7 @@ export function Recorder({
             accessibilityRole="button"
             accessibilityLabel="Đổi camera trước/sau"
           >
-            <Text style={{ fontSize: 22 }}>🔄</Text>
+            <Icon name="flip" size={24} color="#fff" />
           </Pressable>
         </View>
       </View>

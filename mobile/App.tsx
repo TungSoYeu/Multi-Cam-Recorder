@@ -5,7 +5,7 @@ import type { StoredSession } from '@multicam/shared';
 import { api, onSessionExpired } from './src/api';
 import { NavContext, type Nav, type Route } from './src/nav';
 import { ForgotScreen, LoginScreen, NewPasswordScreen, SignupScreen, VerifyScreen } from './src/screens/AuthScreens';
-import { ChangePasswordScreen, DeleteAccountScreen, ServerScreen } from './src/screens/AccountScreens';
+import { DeleteAccountScreen, ServerScreen } from './src/screens/AccountScreens';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { colors } from './src/theme';
 
@@ -25,8 +25,6 @@ function render(r: Route) {
       return <ServerScreen />;
     case 'home':
       return <HomeScreen />;
-    case 'changePassword':
-      return <ChangePasswordScreen />;
     case 'deleteAccount':
       return <DeleteAccountScreen />;
   }

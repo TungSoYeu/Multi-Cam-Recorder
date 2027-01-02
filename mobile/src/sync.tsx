@@ -15,7 +15,8 @@ import { api } from './api';
 import { cameraState } from './cameraState';
 import { useNav } from './nav';
 import { liveUploadedBytes } from './video/liveUpload';
-import { resumeUploads, uploadSummary } from './video/uploader';
+import { getPrefs, loadPrefs } from './prefs';
+import { resumeAfterNetwork, resumeUploads, uploadSummary } from './video/uploader';
 
 export { cameraState };
 
@@ -91,6 +92,7 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
   const again = useRef(false);
   const seen = useRef(new Set<string>());
   const acks = useRef<CommandAck[]>([]);
+  const latency = useRef<number | null>(null);
 
   const tick = useCallback(async (): Promise<void> => {
     if (!deviceId) return;
@@ -105,6 +107,8 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
       const battery = await readBattery();
       const storage = readFreeStorage();
       const live = liveUploadedBytes();
+      await loadPrefs();
+      const cameraName = getPrefs().cameraName;
       // Đo thời gian NGAY trước khi gửi: tính cả lúc đọc pin sẽ làm lệch phép bù đồng hồ
       const sentAt = Date.now();
       const d = await api.syncDevice(deviceId, {
@@ -114,12 +118,15 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
         free_storage_bytes: storage,
         resolution: cameraState.resolution,
         fps: cameraState.fps,
+        ...(cameraName ? { camera_name: cameraName } : {}),
+        ...(latency.current !== null ? { latency_ms: latency.current } : {}),
         ...(up
           ? { uploads_pending: up.pending, ...(up.progress !== null ? { upload_progress: up.progress } : {}) }
           : {}),
         ...(live !== null ? { live_uploaded_bytes: live } : {}),
         ...(sending.length ? { acks: sending } : {}),
       });
+      latency.current = Math.max(0, Date.now() - sentAt);
       clock.sample(sentAt, Date.now(), d.server_time_ms);
       intervalRef.current = d.interval_ms || 1000;
       const prev = roomRef.current;
@@ -131,6 +138,7 @@ export function DeviceSyncProvider({ children }: { children: ReactNode }) {
       setRecording(d.recording);
       setPreviewRequested(!!d.preview_requested);
       setConnected(true);
+      resumeAfterNetwork();
       setReady(true);
 
       for (const cmd of d.commands) {

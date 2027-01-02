@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Icon, type IconName } from '../components/Icon';
+import { Header } from '../components/ui';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { colors } from '../theme';
 import * as Sharing from 'expo-sharing';
@@ -14,34 +16,47 @@ import {
   thumbFile,
   type LocalClip,
 } from '../video/library';
-import { blockedReason, resumeUploads, subscribeUploads, uploadUi, type UploadUi } from '../video/uploader';
+import { blockedReason, resumeUploads, subscribeUploads, uploadNow, uploadUi, type UploadUi } from '../video/uploader';
 
-function uploadLabel(u: UploadUi): { text: string; color: string } {
+/** Huy hiệu đám mây ở góc ảnh: cam = đã có trên server, như hình mẫu. */
+function uploadBadge(u: UploadUi): { label: string; text?: string; bg: string; ink: string } {
+  const dark = 'rgba(0,0,0,0.65)';
   switch (u.status) {
     case 'done':
-      return { text: '✓ Đã tải lên', color: colors.ok };
+      return { label: 'Đã tải lên server', bg: colors.accent, ink: '#fff' };
     case 'hashing':
-      return { text: 'Đang chuẩn bị…', color: colors.muted };
     case 'uploading':
-      return { text: `⬆ ${Math.round(u.progress * 100)}%`, color: colors.accent };
+      return {
+        label: 'Đang tải lên',
+        text: u.status === 'hashing' ? '…' : `${Math.round(u.progress * 100)}%`,
+        bg: dark,
+        ink: colors.accent,
+      };
     case 'paused':
-      return { text: 'Tạm dừng', color: '#e5c33a' };
+      return { label: 'Tải lên tạm dừng', text: 'Tạm dừng', bg: dark, ink: colors.warn };
     case 'error':
-      return { text: u.message ?? 'Lỗi', color: colors.danger };
+      return { label: 'Lỗi tải lên', text: u.message ?? 'Lỗi', bg: dark, ink: colors.danger };
     default:
-      return { text: 'Chờ tải lên', color: colors.muted };
+      return { label: 'Chờ tải lên', bg: dark, ink: colors.muted };
   }
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateText = (ms: number) => {
   const d = new Date(ms);
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 };
 
-export function LibraryTab() {
+export function LibraryTab({
+  selecting,
+  setSelecting,
+  onBack,
+}: {
+  selecting: boolean;
+  setSelecting: (v: boolean) => void;
+  onBack: () => void;
+}) {
   const [clips, setClips] = useState<LocalClip[]>([]);
-  const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [playing, setPlaying] = useState<LocalClip | null>(null);
   const { width } = useWindowDimensions();
@@ -66,6 +81,14 @@ export function LibraryTab() {
   const pausedCount = clips.filter((c) => uploadUi(c).status === 'paused').length;
   const blocked = blockedReason();
 
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  // Rời tab khi đang chọn: trả lại thanh tab
+  useEffect(() => () => setSelecting(false), [setSelecting]);
+
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -84,8 +107,7 @@ export function LibraryTab() {
         style: 'destructive',
         onPress: async () => {
           await deleteClips(ids);
-          setSelected(new Set());
-          setSelecting(false);
+          stopSelecting();
         },
       },
     ]);
@@ -93,42 +115,50 @@ export function LibraryTab() {
 
   /** Lưu clip CỦA MÁY NÀY ra ngoài ứng dụng (bảng chia sẻ của hệ điều hành) — không phải tải từ server. */
   async function saveToPhone() {
-    const clip = clips.find((c) => selected.has(c.id));
-    if (!clip || selected.size !== 1) return;
     try {
-      await Sharing.shareAsync(clipFile(clip).uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
+      // Bảng chia sẻ chỉ nhận một file mỗi lần: nhiều clip thì mở lần lượt
+      for (const clip of clips.filter((c) => selected.has(c.id)))
+        await Sharing.shareAsync(clipFile(clip).uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
     } catch (e) {
       Alert.alert('Không lưu được', e instanceof Error ? e.message : String(e));
     }
   }
 
-  const barItems = [
-    { icon: '💾', label: 'Lưu về máy', on: selected.size === 1, color: colors.text, run: saveToPhone },
-    { icon: '🗑️', label: 'Xóa', on: selected.size > 0, color: colors.danger, run: removeSelected },
+  const one = selected.size === 1 ? clips.find((c) => selected.has(c.id)) : undefined;
+  const barItems: { icon: IconName; label: string; note?: string; on: boolean; color: string; run: () => void }[] = [
+    { icon: 'download', label: 'Lưu về máy', on: selected.size > 0, color: colors.text, run: saveToPhone },
+    { icon: 'trash', label: 'Xoá', on: selected.size > 0, color: colors.danger, run: removeSelected },
     {
-      icon: '⬆️',
+      icon: 'cloudUp',
       label: 'Tải lên',
-      on: clips.some((c) => selected.has(c.id) && !c.uploaded),
+      note: selected.size > 1 ? 'Chỉ tải lên được từng video một' : one?.uploaded ? 'Đã có trên server' : undefined,
+      on: !!one && !one.uploaded,
       color: colors.text,
-      run: resumeUploads,
+      run: () => {
+        uploadNow(one!.id);
+        stopSelecting();
+      },
     },
   ];
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={st.header}>
-        <Text style={st.title}>{selecting ? `Đã chọn ${selected.size}` : 'Video đã quay'}</Text>
-        {clips.length ? (
-          <Pressable
-            hitSlop={10}
-            onPress={() => {
-              setSelecting((v) => !v);
-              setSelected(new Set());
-            }}
-          >
-            <Text style={st.action}>{selecting ? 'Hủy' : 'Chọn'}</Text>
-          </Pressable>
-        ) : null}
+      <View style={{ paddingHorizontal: 20 }}>
+        <Header
+          title={selecting ? `Đã chọn ${selected.size}` : 'Video đã quay'}
+          onBack={selecting ? stopSelecting : onBack}
+          right={
+            clips.length ? (
+              <Pressable
+                hitSlop={10}
+                accessibilityRole="button"
+                onPress={() => (selecting ? stopSelecting() : setSelecting(true))}
+              >
+                <Text style={[st.action, selecting && { color: colors.muted }]}>{selecting ? 'Huỷ' : 'Chọn'}</Text>
+              </Pressable>
+            ) : null
+          }
+        />
       </View>
 
       {pausedCount || blocked ? (
@@ -144,10 +174,10 @@ export function LibraryTab() {
         keyExtractor={(c) => c.id}
         numColumns={2}
         columnWrapperStyle={{ gap: 12 }}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20, gap: 16, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20, gap: 18, flexGrow: 1 }}
         ListEmptyComponent={
           <View style={st.empty}>
-            <Text style={{ fontSize: 40 }}>🎞️</Text>
+            <Icon name="film" size={44} color={colors.muted} />
             <Text style={st.emptyTitle}>Chưa có video nào</Text>
             <Text style={st.muted}>Clip quay trên thiết bị này sẽ hiện ở đây.</Text>
           </View>
@@ -165,27 +195,34 @@ export function LibraryTab() {
               accessibilityRole="button"
               accessibilityLabel={item.file_name}
             >
-              <View style={[st.thumb, { height: tileW * 0.62 }]}>
+              <View style={[st.thumb, { height: tileW * 0.57 }]}>
                 {item.has_thumbnail ? (
                   <Image source={{ uri: thumbFile(item).uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
                 ) : (
-                  <Text style={{ fontSize: 28 }}>🎬</Text>
+                  <Icon name="film" size={28} color={colors.muted} />
                 )}
                 <Text style={st.duration}>{formatDuration(item.duration_ms)}</Text>
                 {selecting ? (
                   <View style={[st.check, isSel && st.checkOn]}>
-                    {isSel ? <Text style={st.checkMark}>✓</Text> : null}
+                    {isSel ? <Icon name="check" size={15} color="#fff" /> : null}
                   </View>
                 ) : null}
                 {(() => {
                   const u = uploadUi(item);
-                  const l = uploadLabel(u);
+                  const b = uploadBadge(u);
                   return (
                     <>
-                      <View style={st.badge}>
-                        <Text style={[st.badgeText, { color: l.color }]} numberOfLines={1}>
-                          {l.text}
-                        </Text>
+                      <View
+                        style={[st.badge, { backgroundColor: b.bg }]}
+                        accessible
+                        accessibilityLabel={`${b.label}${b.text ? `: ${b.text}` : ''}`}
+                      >
+                        <Icon name="cloudUp" size={15} color={b.ink} />
+                        {b.text ? (
+                          <Text style={[st.badgeText, { color: b.ink }]} numberOfLines={1}>
+                            {b.text}
+                          </Text>
+                        ) : null}
                       </View>
                       {u.status === 'uploading' || u.status === 'hashing' ? (
                         <View style={st.progressTrack}>
@@ -208,20 +245,22 @@ export function LibraryTab() {
       />
 
       {selecting ? (
-        <View style={st.bottomBar}>
+        <SafeAreaView edges={['bottom']} style={st.bottomBar}>
           {barItems.map((b) => (
             <Pressable
               key={b.label}
               onPress={b.run}
               disabled={!b.on}
               accessibilityRole="button"
-              style={{ opacity: b.on ? 1 : 0.4, alignItems: 'center', minWidth: 80 }}
+              accessibilityState={{ disabled: !b.on }}
+              style={[st.barItem, !b.on && { opacity: 0.4 }]}
             >
-              <Text style={{ fontSize: 20 }}>{b.icon}</Text>
+              <Icon name={b.icon} size={26} color={b.color} />
               <Text style={{ color: b.color, fontWeight: '600', fontSize: 12 }}>{b.label}</Text>
+              {b.note ? <Text style={st.barNote}>{b.note}</Text> : null}
             </Pressable>
           ))}
-        </View>
+        </SafeAreaView>
       ) : null}
 
       <Modal visible={!!playing} animationType="slide" onRequestClose={() => setPlaying(null)}>
@@ -239,13 +278,19 @@ function Player({ clip, onClose }: { clip: LocalClip; onClose: () => void }) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
       <View style={st.playerHeader}>
-        <Pressable onPress={onClose} hitSlop={12}>
-          <Text style={{ color: '#fff', fontSize: 16 }}>‹ Đóng</Text>
+        <Pressable
+          onPress={onClose}
+          hitSlop={12}
+          style={{ width: 40 }}
+          accessibilityRole="button"
+          accessibilityLabel="Đóng"
+        >
+          <Icon name="back" color="#fff" />
         </Pressable>
         <Text style={{ color: '#fff', fontWeight: '600', flex: 1, textAlign: 'center' }} numberOfLines={1}>
           {clip.file_name}
         </Text>
-        <View style={{ width: 60 }} />
+        <View style={{ width: 40 }} />
       </View>
       <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls />
       <Text style={st.playerMeta}>
@@ -257,15 +302,7 @@ function Player({ clip, onClose }: { clip: LocalClip; onClose: () => void }) {
 }
 
 const st = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  title: { color: colors.text, fontSize: 22, fontWeight: '700' },
-  action: { color: colors.accent, fontSize: 16, fontWeight: '600' },
+  action: { color: colors.accent, fontSize: 16, fontWeight: '500' },
   thumb: {
     borderRadius: 10,
     overflow: 'hidden',
@@ -290,27 +327,30 @@ const st = StyleSheet.create({
     position: 'absolute',
     left: 6,
     top: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
     borderColor: '#fff',
     backgroundColor: 'rgba(0,0,0,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  checkMark: { color: colors.accentInk, fontWeight: '800', fontSize: 12 },
   badge: {
     position: 'absolute',
     right: 6,
     top: 6,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 24,
+    height: 24,
+    justifyContent: 'center',
+    paddingHorizontal: 4.5,
+    borderRadius: 12,
   },
-  badgeText: { color: colors.accent, fontSize: 10, fontWeight: '700', maxWidth: 110 },
+  badgeText: { fontSize: 10, fontWeight: '700', maxWidth: 80, paddingRight: 3 },
   progressTrack: {
     position: 'absolute',
     left: 0,
@@ -325,11 +365,11 @@ const st = StyleSheet.create({
     marginBottom: 12,
     padding: 12,
     borderRadius: 10,
-    backgroundColor: '#e5c33a1f',
+    backgroundColor: '#f2c94c1f',
     borderWidth: 1,
-    borderColor: '#e5c33a66',
+    borderColor: '#f2c94c66',
   },
-  retryText: { color: '#e5c33a', fontSize: 13, fontWeight: '600' },
+  retryText: { color: colors.warn, fontSize: 13, fontWeight: '600' },
   name: { color: colors.text, fontSize: 13, fontWeight: '600', marginTop: 6 },
   meta: { color: colors.muted, fontSize: 11, marginTop: 2 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 80 },
@@ -337,12 +377,12 @@ const st = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 14, textAlign: 'center' },
   bottomBar: {
     flexDirection: 'row',
-    justifyContent: 'space-evenly',
-    paddingVertical: 10,
     backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  barItem: { flex: 1, alignItems: 'center', gap: 6, paddingTop: 14, paddingBottom: 12, paddingHorizontal: 6 },
+  barNote: { color: colors.muted, fontSize: 10, textAlign: 'center' },
   playerHeader: { flexDirection: 'row', alignItems: 'center', padding: 14 },
   playerMeta: { color: '#aaa', textAlign: 'center', padding: 12, fontSize: 13 },
 });

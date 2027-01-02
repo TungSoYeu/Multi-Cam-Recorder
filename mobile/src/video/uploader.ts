@@ -7,7 +7,7 @@ import { clipFile, getClip, listClips, thumbFile, updateClip, type LocalClip } f
 /**
  * Hàng đợi tự động upload.
  * - Clip được gửi trước ngay trong lúc quay (liveUpload.ts); dừng quay thì hàng đợi gửi nốt và hoàn tất.
- * - Mỗi mảnh gửi lại tối đa 3 lần; vẫn lỗi thì tạm dừng và thử lại khi mở lại ứng dụng (mã 1007).
+ * - Mỗi mảnh gửi lại tối đa 3 lần; vẫn lỗi thì tạm dừng, có mạng lại hoặc mở lại ứng dụng thì tự gửi tiếp (mã 1007).
  * - Trạng thái (upload_id, checksum) lưu cùng clip để resume sau khi tắt app.
  */
 
@@ -30,6 +30,11 @@ let again = false;
 /** Lỗi chặn toàn bộ hàng đợi (hết dung lượng) — chờ người dùng thử lại / mở lại app */
 let blocked: string | null = null;
 const paused = new Set<string>();
+/** Clip tạm dừng vì mạng → thời điểm dừng; có mạng lại thì tự gửi tiếp */
+const netPaused = new Map<string, number>();
+const NET_RETRY_MS = 10_000;
+/** Clip người dùng bấm "Tải lên": gửi trước các clip khác */
+let priority: string | null = null;
 /** Clip đang chờ upload-trong-lúc-quay kết thúc: hàng đợi chưa được đụng vào */
 const held = new Set<string>();
 
@@ -69,8 +74,28 @@ export function resumeUploads() {
   blocked = null;
   for (const id of paused) ui.delete(id);
   paused.clear();
+  netPaused.clear();
   emit();
   kickUploads();
+}
+
+/** Vòng sync gọi mỗi khi liên lạc được với server: gửi tiếp các clip đã dừng vì mất mạng. */
+export function resumeAfterNetwork(now = Date.now()) {
+  const due = [...netPaused].filter(([, at]) => now - at >= NET_RETRY_MS);
+  if (!due.length) return;
+  for (const [id] of due) {
+    netPaused.delete(id);
+    paused.delete(id);
+    ui.delete(id);
+  }
+  emit();
+  kickUploads();
+}
+
+/** Nút "Tải lên" trong Thư viện: gửi clip này trước. */
+export function uploadNow(id: string) {
+  priority = id;
+  resumeUploads();
 }
 
 /** Chạy hàng đợi. Chỉ một vòng chạy tại một thời điểm. */
@@ -88,7 +113,7 @@ export function kickUploads() {
           if (blocked) break;
           const next = (await listClips())
             .filter((c) => !c.uploaded && !c.upload_error && !paused.has(c.id) && !held.has(c.id))
-            .sort((a, b) => a.created_at - b.created_at)[0];
+            .sort((a, b) => Number(b.id === priority) - Number(a.id === priority) || a.created_at - b.created_at)[0];
           if (!next) break;
           await uploadOne(next.id);
         }
@@ -236,6 +261,7 @@ async function handleError(id: string, e: unknown, attempt: number): Promise<voi
     return setUi(id, { status: 'paused', progress: 0, message: blocked });
   }
   paused.add(id);
+  if (isCode(e, 'NETWORK', '1007', '1001', '9999')) netPaused.set(id, Date.now());
   setUi(id, {
     status: 'paused',
     progress: ui.get(id)?.progress ?? 0,
